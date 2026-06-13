@@ -1,0 +1,19 @@
+bin/
+obj/
+.vs/
+.vscode/
+*.user
+*.suo
+*.rsuser
+TestResults/
+coverage/
+*.nupkg
+*.snupkg
+publish/
+
+# QA Hub runtime data should live in %LOCALAPPDATA%\QAHub, not in source control.
+qahub.db
+config.json
+sessions/
+logs/
+

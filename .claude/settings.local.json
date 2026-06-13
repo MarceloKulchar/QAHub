@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(dotnet build C:\\\\Users\\\\MarceloDanielKulchar\\\\QAHub\\\\QAHub.sln -c Release --nologo -v q)",
+      "PowerShell($line = \\(Get-Content 'C:\\\\Users\\\\MarceloDanielKulchar\\\\QAHub\\\\src\\\\QAHub.Core\\\\EvidenceRecordChain.cs'\\)[41]; $line; [int[]][char[]]$line -join ',')",
+      "PowerShell($path = 'C:\\\\Users\\\\MarceloDanielKulchar\\\\QAHub\\\\src\\\\QAHub.Core\\\\EvidenceRecordChain.cs'; $text = [IO.File]::ReadAllText\\($path\\); $text = $text.Replace\\(\"'\" + [char]31 + \"'\", \"'\u001f'\"\\); [IO.File]::WriteAllText\\($path, $text, \\(New-Object System.Text.UTF8Encoding\\($true\\)\\)\\); $line = \\(Get-Content $path\\)[41]; $line; [int[]][char[]]$line -join ',')"
+    ]
+  }
+}
