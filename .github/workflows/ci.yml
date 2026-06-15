@@ -1,0 +1,31 @@
+name: CI
+
+# Build + suite de pruebas en cada push y PR. WPF (net8.0-windows) → runner Windows.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore
+        run: dotnet restore QAHub.sln
+
+      - name: Build (Release)
+        run: dotnet build QAHub.sln -c Release --no-restore
+
+      # El runner propio devuelve exit code 1 si falla algún test (rompe el job).
+      - name: Run tests
+        run: dotnet run --project tests/QAHub.Tests -c Release --no-build

@@ -41,24 +41,38 @@ src\QAHub.Shell\bin\Release\net8.0-windows\win-x64\publish\QAHub.exe
 | Recortar y anotar con Windows | En el menu de captura: abre la Herramienta de Recortes (seleccion + flechas/lapiz/formas); al copiar (Ctrl+C) y Aceptar, QA Hub registra el recorte como evidencia (watermark + hash + cadena) |
 | Pegar del portapapeles | En el menu de captura: registra como evidencia la imagen del portapapeles (p. ej. tras `Win+Shift+S`) |
 | Importar imagenes como evidencia | En el menu de captura: `Importar imagen...` (pasan por watermark + hash + cadena HMAC) |
-| Vista en tarjetas | La galeria central muestra cada CPM como una tarjeta colapsable con miniaturas; dentro, sub-secciones por paso. Las pastillas de cada miniatura indican estado de archivo y de registro (gris = "Pendiente" hasta verificar) |
-| Trabajar con varios CPM | `+ CPM` crea un caso de prueba y lo deja activo; el combo `CPM activo` define a que CPM van las proximas capturas. Clic derecho en el encabezado de una tarjeta -> `Activar este CPM` o `Renombrar CPM` |
-| Pasos dentro del CPM | `+ Paso` crea un paso dentro del CPM activo y lo deja activo; el combo `Paso activo` define a que paso van las proximas capturas. El reporte secciona cada CPM por paso. Clic derecho en el sub-encabezado del paso -> `Renombrar paso` |
-| Ver grande (lightbox) | Clic derecho -> `Ver grande` abre la imagen a tamano completo dentro de la app (clic alterna 100%/ajustar, Esc cierra). Doble clic en la miniatura abre el editor de anotacion |
+| Navegador de Casos | Panel izquierdo con un arbol **Caso (CPM) → Pasos** (resultado, conteo). **Clic en un caso = entrar a el** (vista enfocada). **Doble clic o clic derecho -> `Renombrar`** edita el nombre inline (Enter confirma —tambien al hacer clic afuera—, Esc cancela). Bajo cada caso, un nodo **`➕ Agregar paso`** crea otro paso. El boton **`◀` (dentro del panel)** lo oculta; reaparece un `☰ Casos` para mostrarlo. `+ Caso` crea uno; `Lote` crea varios pegando una lista |
+| Tablero de sesion | La barra de estado muestra el progreso ISTQB: desglose con color **✓ Pass · ✗ Fail · ⛔ Blocked · ⏭ Skipped · ⏳ Pending** y una barra `casos evaluados / total` |
+| Crear casos en lote | `Lote` (header del navegador): pega una lista donde **cada linea sin sangria es un caso** y **con sangria o vineta (`-`, `*`) es un paso**; crea todos los CPM y pasos de una. Quita prefijos tipo `Paso 3:` |
+| Importar casos de ALM | En `Lote` -> **`📄 Importar de Excel (ALM)…`**: elegí el `.xlsx` exportado de ALM/Quality Center. Lee `Nombre Test` (= caso) y `Description (Design Steps)` (= paso), y arma la **HU / Referencia** de cada caso con su metadata (`ALM <Test ID> · Prioridad · Tipo · Estado`) que sale en el reporte. Vuelca todo al cuadro para revisar y **Crear**. Usa el mismo Open XML SDK del exportador (sin dependencias nuevas) |
+| Caso "Sin CPM" (generales) | Las evidencias sin caso aparecen como un caso mas ("Sin CPM"). Renombrarlo (doble clic o clic derecho) lo **convierte en un CPM real** y arrastra ahi las evidencias generales |
+| Vista enfocada de un caso | Al **entrar a un caso** (clic en el navegador) la zona central muestra **solo ese caso**, con un encabezado: `← Volver a todos`, nombre + resultado, `●  Capturando aqui`, y acciones `+ Captura` / `+ Paso` / `⋮`. Asi queda claro a que CPM va cada captura. `← Volver a todos` regresa al overview (todos los casos) |
+| Navegador de Captura Rapida | Ícono 📷 del **riel izquierdo**: abre una **píldora flotante** (siempre encima, arrastrable, **reducible** con el botón expandir/reducir). Compacta: cámara + `‹`/`›` para recorrer pasos (ida y vuelta) + cerrar. Expandida: selector de caso, **Pegar / + Paso / Renombrar / Word / PDF** y miniaturas (clic = ver grande; `⋮` al pasar el mouse = Ver grande / Copiar / Anotar / Eliminar). Espeja el caso/paso con la ventana grande y se actualiza solo |
+| Acciones del caso (⋮) | En el encabezado del caso enfocado, el menu `⋮` reune: **Resultado** (Pass/Fail/Blocked/Skipped/Sin evaluar), **HU / Referencia**, **Renombrar**, **+ Captura**, **+ Paso**, **Exportar Word/PDF** y **Abrir carpeta** |
+| Breadcrumb (drill-in) | La barra de captura muestra `Todos los casos › Caso › Paso`: indica donde estas y a que nivel se asignan las nuevas capturas. Los segmentos anteriores son **clickeables** para subir de nivel |
+| Barra de estado | Pie de ventana: `Listo · C# · WPF · Integridad: HMAC+DPAPI · CPM activo · N casos · M evidencias` + tablero ISTQB |
+| Resultado del caso (ISTQB) | Cada CPM tiene un resultado **Pass / Fail / Blocked / Skipped / Sin evaluar** (pastilla en el header; menu `⋮` -> `Resultado`). Sale en el reporte. Es un eje **distinto** de la integridad del archivo/registro, que usa `Pendiente`/`OK`/… (por eso el resultado dice "Sin evaluar", para no confundir los dos "pendientes") |
+| HU / Referencia por caso | Menu `⋮` -> `HU / Referencia…`: vincula cada CPM a su historia/requerimiento; sale en el reporte |
+| Detalle tecnico (automatizacion) | Campo monoespaciado en la vista previa para pegar el locator (XPath/CSS) o el codigo que fallo; sale en el reporte |
+| Censurar datos sensibles | En `Anotar`, herramienta `Censurar`: caja negra opaca irreversible. Con `Anotar al capturar`, el dato sensible nunca se guarda ni se hashea |
+| Trabajar con varios CPM | `+ Caso` crea uno y `Lote` crea varios (navegador izquierdo). **Entrar a un caso** (clic) lo deja activo y enfocado: las proximas capturas van ahi. **Doble clic o clic derecho -> `Renombrar`** |
+| Pasos dentro del CPM | Se crean con el nodo **`➕ Agregar paso`** del caso o con **`+ Paso`** del encabezado del caso enfocado; al entrar a un paso, las capturas van ahi. El reporte secciona cada CPM por paso. **Doble clic en el nombre del paso** (en el navegador) lo renombra |
+| Ver grande (lightbox) | Clic derecho -> `Ver grande` abre la imagen a tamano completo dentro de la app. **Rueda del mouse = acercar/alejar**; clic alterna 100%/ajustar; Esc cierra. Doble clic en la miniatura abre el editor de anotacion |
 | Buscar / filtrar | Cuadro `🔎` en la barra superior: filtra la galeria por nota, CPM, paso, estado, tipo o # |
-| Tema claro/oscuro | `Configuracion` -> `Tema oscuro`. No afecta el reporte exportado |
+| Shell de la app | **Barra superior oscura** propia (sin el título nativo de Windows): `☰` muestra/oculta el navegador, título **QAHub**, y a la derecha **Exportar** (Word/PDF), **Más** (Verificar todo · Abrir carpeta · Carátula… · Mostrar eliminadas · Cerrar sesión), **⚙️ Configuración** (único) y los botones de ventana. A la izquierda, un **riel de íconos** (inicio/ver todo, captura rápida, ayuda). Esquinas de ventana redondeadas (Win11). Iconografía Segoe MDL2 |
+| Tema claro/oscuro y diseño | UI **flat moderna** (bordes redondeados, hover/foco con acento, scrollbars finas, menús con sombra) via `Styles/ModernControls.xaml`. `Configuracion` -> `Tema oscuro` alterna claro/oscuro. No afecta el reporte exportado |
 | Acciones sobre evidencias | **Clic derecho** sobre una fila (o varias con Ctrl/Shift, `Ctrl+A` = todas): Ver grande, Abrir, Anotar, Recapturar, Mover a CPM, Mover a paso, Eliminar/Restaurar, Copiar imagen, Copiar SHA-256, Verificar |
 | Seleccion multiple | `Ctrl`+clic agrega/quita; `Shift`+clic rango; `Ctrl+A` todas. `Mover a CPM/paso`, `Eliminar` y `Verificar` aplican a toda la seleccion |
 | Mover entre CPM/pasos | Clic derecho -> `Mover a CPM` / `Mover a paso`, o **arrastrar** la miniatura y soltarla sobre una evidencia del CPM/paso destino |
 | Reordenar evidencias | Arrastrar la miniatura dentro de su misma seccion; se reacomoda en vivo y el orden se persiste |
 | Eliminar evidencia | Clic derecho -> `Eliminar` (borrado logico: sale del reporte y de la lista, pero archivo y registro se conservan); `Mostrar eliminadas` la vuelve visible y restaurable |
-| Anotar (flechas, formas, texto) | Doble clic en la miniatura o clic derecho -> `Anotar`: editor integrado con flechas, rectangulos, elipses y **texto** de varios colores y grosores, con deshacer. Tambien `Recortar y anotar (Windows)` desde el menu de captura |
-| Vista previa | Panel derecho redimensionable: arrastrar el divisor entre la galeria y la vista previa para agrandar la imagen |
+| Anotar (flechas, formas, texto) | Doble clic en la miniatura o clic derecho -> `Anotar`: editor integrado con flechas, rectangulos, elipses y **texto** de varios colores y grosores, con deshacer y **zoom** (botones `−`/`%`/`+` o `Ctrl`+rueda). Al `Guardar como nueva evidencia` la imagen anotada **reemplaza** a la original (la original queda oculta y recuperable con `Mostrar eliminadas`). Tambien `Recortar y anotar (Windows)` desde el menu de captura |
+| Vista previa | Panel derecho que **aparece solo al seleccionar una evidencia** (si no hay selección, la galería ocupa todo el ancho). Redimensionable arrastrando el divisor |
 | Verificar | Clic derecho -> `Verificar` (la/las seleccionada/s) o boton `Verificar todo`: recalculan el SHA-256 de cada PNG y revalidan el HMAC + cadena de cada registro de la base, y muestran un resumen |
 | Ver sesion/evidencias | Doble click en el icono de bandeja |
 | Editar atajos | Bandeja o ventana de sesion -> `Configuracion` |
 | Recapturar | Clic derecho -> `Recapturar`. Si era una region, ofrece recapturar automaticamente la misma region exacta (coordenadas guardadas) o seleccionar una nueva |
-| Exportar reporte | Botones `Exportar Word` o `Exportar PDF`: se elige que CPMs incluir y sale un solo documento seccionado por CPM y paso |
+| Exportar reporte | Botón **Exportar** de la barra superior -> `Word` o `PDF`: se elige que CPMs incluir y sale un solo documento seccionado por CPM y paso |
 
 Los datos viven en `%LOCALAPPDATA%\QAHub\`:
 
@@ -102,8 +116,11 @@ la exclusion) y trazada en el manifest.
     portapapeles`. La marca de agua y el hash se aplican sobre la imagen YA
     anotada, asi que la evidencia oficial incluye los bocetos.
   - *Editor integrado* (boton `Anotar` sobre una evidencia ya capturada):
-    flechas, rectangulos y elipses de varios colores/grosores con deshacer,
-    sin depender de apps externas.
+    flechas, rectangulos, elipses, texto y censura de varios colores/grosores
+    con deshacer y zoom (`Ctrl`+rueda o botones `−`/`%`/`+`), sin depender de
+    apps externas. Al guardar, la imagen anotada **reemplaza** a la original:
+    esta se oculta con borrado logico (recuperable con `Mostrar eliminadas`),
+    nunca se borra el archivo fisico ni se rompe la cadena.
   - *Anotar al capturar (estilo ALM):* con la opcion `Anotar al capturar`
     activada en `Configuracion` (por defecto, on), capturar abre el editor sobre
     la imagen recien congelada: dibujas y al guardar queda la evidencia; si
@@ -111,10 +128,12 @@ la exclusion) y trazada en el manifest.
     ventana como al hotkey de region (`Ctrl+Shift+F10`). La captura full-screen
     por hotkey (`Ctrl+Shift+F9`) sigue siendo 100% ciega (nunca abre UI).
 
-> Nota: "Datos de caratula" (campos nombre/valor de la portada, p. ej. QA/Legajo)
-> esta sin interfaz por ahora a pedido del usuario. El modelo de datos
-> (`session_fields`) y su salida en Word/PDF/manifest siguen implementados para
-> reactivar la UI cuando se decida.
+### Caratula del reporte
+
+El boton `Caratula…` (junto a `Configuracion`) edita los campos nombre/valor de
+la portada del Word/PDF (p. ej. Proyecto, QA, Legajo, Ambiente). Se guardan por
+sesion (`session_fields`), salen en la portada de ambos formatos y quedan
+trazados en el manifest. El boton muestra entre parentesis cuantos hay cargados.
 
 ## Exportacion PDF
 
@@ -164,7 +183,7 @@ Las acciones potencialmente destructivas quedan trazadas:
 
 - `Eliminar` es un borrado logico: no borra el archivo ni el registro; solo marca la evidencia como eliminada (`is_deleted`) y la saca del reporte. Reversible con `Mostrar eliminadas`.
 - `Recapturar` crea una nueva evidencia vinculada a la original.
-- `Anotar` (editor integrado, Recortes de Windows o anotar-al-capturar) registra una nueva evidencia con SHA-256 propio; el original queda intacto.
+- `Anotar` (editor integrado, Recortes de Windows o anotar-al-capturar) registra una nueva evidencia con SHA-256 propio. Desde el editor integrado, al guardar la anotada **reemplaza** a la original: esta se oculta con borrado logico (`is_deleted`, recuperable con `Mostrar eliminadas`); el archivo y el registro originales se conservan y la cadena no se rompe.
 
 Al exportar a Word tambien se genera un manifest JSON junto al `.docx`:
 
@@ -220,11 +239,17 @@ El runner `QAHub.Tests` cubre:
 - estructura valida del PDF generado (header, paginas, imagen, manifest);
 - reorden persistente sin romper la cadena;
 - borrado logico (oculto por defecto, visible con flag, trazado en manifest) sin romper la cadena;
-- campos de sesion (QA/Legajo) en caratula del docx y en el manifest.
+- campos de sesion (QA/Legajo) en caratula del docx y en el manifest;
+- parser de casos en lote (separa casos/pasos por sangria y vineta, quita prefijos `Paso N:`);
+- importador de ALM (lee un `.xlsx` con shared strings y mapea Nombre Test/Description a casos/pasos).
+
+El runner devuelve exit code `1` si falla algun test. **CI** (`.github/workflows/ci.yml`)
+corre build + esta suite en `windows-latest` en cada push/PR a `main`. El
+`.editorconfig` fija el estilo (Allman, namespaces file-scoped, `_camelCase` privado).
 
 ## Checklist de aceptacion del Pilar 1
 
-1. [ ] La app arranca solo en bandeja, sin ventana ni entrada en barra de tareas.
+1. [ ] La app arranca abriendo la ventana de sesion (y deja el icono en la bandeja); cerrar la ventana no mata el proceso.
 2. [ ] Con foco en otra aplicacion, `Ctrl+Shift+F9` captura sin robar foco.
 3. [ ] `Ctrl+Shift+F10` congela pantalla; el overlay no aparece en la captura.
 4. [ ] En multi-monitor con escalado mixto, la region seleccionada coincide.
@@ -233,7 +258,7 @@ El runner `QAHub.Tests` cubre:
 7. [ ] `Verificar todo` detecta archivos faltantes o modificados.
 8. [ ] Una evidencia eliminada no sale en el Word, pero queda trazada en SQLite/manifest y se puede restaurar.
 9. [ ] Recapturar crea una nueva evidencia vinculada a la original.
-10. [ ] `Anotar` crea una copia anotada con hash propio, sin tocar el original.
+10. [ ] `Anotar` y guardar crea una copia anotada con hash propio y oculta la original (reemplazo por borrado logico); `Mostrar eliminadas` recupera la original y la cadena sigue intacta.
 11. [ ] El `.docx` abre en Word sin reparacion y mantiene proporciones.
 12. [ ] Se genera manifest JSON junto al Word.
 13. [ ] Si otro programa posee el hotkey, la app avisa y sigue operable por bandeja.
@@ -252,15 +277,33 @@ El runner `QAHub.Tests` cubre:
 26. [ ] Con `Anotar al capturar` activo, `Ctrl+Shift+F10` y los botones de captura abren el editor sobre la imagen congelada; al guardar queda con bocetos; al cancelar no se guarda. `Ctrl+Shift+F9` no abre editor.
 27. [ ] Clic derecho sobre una evidencia ofrece todas las acciones; con Ctrl/Shift/Ctrl+A se seleccionan varias y `Mover a CPM`/`Eliminar`/`Verificar` aplican a todas.
 28. [ ] El divisor entre la lista y la vista previa permite agrandar la imagen de la vista previa.
-
-## Backlog de endurecimiento
+29. [ ] Doble clic **o clic derecho -> `Renombrar`** en el nombre de un caso o paso lo renombra inline (Enter confirma, Esc cancela) y el cambio persiste.
+30. [ ] Seleccionar un caso/paso en el navegador lo deja activo (las proximas capturas caen ahi), lo expande y el breadcrumb refleja `Todos los casos › Caso › Paso`; clic en un segmento anterior sube de nivel.
+31. [ ] La rueda del mouse acerca/aleja en `Ver grande`; en el editor de `Anotar`, `Ctrl`+rueda o los botones `−`/`%`/`+` hacen zoom y el guardado conserva la resolucion 1:1.
+32. [ ] Renombrar el caso "Sin CPM (generales)" lo convierte en un CPM real y mueve ahi las evidencias generales, sin romper la cadena.
+33. [ ] El boton `◀` (dentro del navegador) lo oculta y aparece `☰ Casos` para volver a mostrarlo, conservando el ancho.
+34. [ ] La barra de estado muestra el desglose ISTQB con color y la barra de progreso `evaluados/total`, y se actualiza al cambiar un resultado.
+35. [ ] `Lote` crea varios casos y pasos desde una lista pegada (sangria/vineta = paso) y muestra el preview de cuantos se crearan antes de confirmar.
+36. [ ] `Caratula…` edita los campos de portada, los persiste por sesion y salen en Word/PDF; el boton muestra el conteo.
+37. [ ] El workflow de CI corre build + las pruebas en cada push/PR a `main` y falla si algun test falla.
+38. [ ] Entrar a un caso muestra solo ese caso con su encabezado (`← Volver`, `●  Capturando aqui`, `+ Captura/+ Paso/⋮`); `← Volver a todos` regresa al overview y permite re-entrar al mismo caso.
+39. [ ] El menu `⋮` del caso enfocado incluye Resultado, HU/Referencia, Renombrar, + Captura, + Paso y **Exportar Word/PDF**.
+40. [ ] Bajo cada caso aparece `➕ Agregar paso` al final; al usarlo se crea un paso y se entra a el. Mover la ultima evidencia de un paso NO borra el paso.
+41. [ ] El resultado del caso usa "Sin evaluar" (no "Pending"), distinto del estado de integridad "Pendiente".
+42. [ ] Los divisores (navegador y vista previa) tienen topes: ningun panel se puede arrastrar hasta colapsar a 0.
+43. [ ] `⚡ Captura rapida` abre un panel flotante (Topmost) que elige caso, navega pasos con `‹`/`›`, agrega/renombra paso, captura/pega en el paso actual y exporta Word/PDF; el panel no aparece en la captura de region y el conteo/miniaturas se actualizan al instante.
+44. [ ] En el panel flotante, cada miniatura abre en grande al hacer clic y muestra un `⋮` al pasar el mouse con Ver grande / Copiar imagen / Anotar / Eliminar; al exportar/anotar/abrir, los dialogos quedan por delante del panel.
+45. [ ] La UI se ve moderna y plana (botones/inputs/combos redondeados, hover con acento, scrollbars finas, menús/tooltips con sombra) tanto en claro como en oscuro.
+46. [ ] La ventana tiene barra superior oscura propia (☰, QAHub, 🔔/⚙️ y botones min/max/cerrar) y un riel de íconos a la izquierda; se puede arrastrar, maximizar (sin tapar la barra de tareas) y cerrar.
 
 - Firma de codigo e instalador per-user corporativo.
 - Icono `.ico` corporativo embebido.
 - Migracion de captura GDI a `Windows.Graphics.Capture` si las apps bajo prueba lo requieren.
 - Historial avanzado de sesiones con busqueda/filtros.
-- CI corporativo con build, runner de pruebas y publicacion reproducible.
+- CI ya corre build + pruebas (`.github/workflows/ci.yml`); falta sumar publicacion reproducible/firmada.
+- Seguir descomponiendo `SessionWindow` (god-class): ya se separaron el navegador (`SessionWindow.Navigator.cs`) y la vista enfocada (`SessionWindow.Focus.cs`); quedan captura, export y galeria como candidatos a partials/VM.
+- Importar casos en lote desde Excel/CSV o directamente desde ALM (hoy se pegan como texto).
 - Proteger tambien la tabla `sessions` y detectar el borrado del ultimo registro de una sesion (p. ej. cabeza de cadena firmada por sesion).
 - Integraciones futuras: ServiceNow (buscador de tarjetas + generacion de casos con IA), ALM (insertar casos), CI/Jenkins.
-- Resultado del CPM (Passed/Failed/Blocked) y carpeta fisica por CPM (hoy todo vive en la carpeta de sesion).
+- Carpeta fisica por CPM (hoy todo vive en la carpeta de sesion; NO se hace porque el `FilePath` esta dentro del HMAC y mover archivos romperia la cadena). El resultado del CPM (Passed/Failed/Blocked/Skipped) ya esta implementado.
 - Virtualizacion de la galeria si una sesion llega a cientos de evidencias (hoy sin virtualizar por la agrupacion).

@@ -82,6 +82,10 @@ public partial class App : Application
         InitializeTrayIcon();
         RegisterHotkeys();
 
+        // Abrir la ventana de sesión directamente al iniciar (además de quedar en
+        // la bandeja). El usuario espera ver el programa, no solo el ícono.
+        ShowSessionWindow();
+
         Toast.Show("QA Hub activo",
             $"{_config.HotkeyFullScreen}: pantalla completa  |  {_config.HotkeyRegion}: región");
     }

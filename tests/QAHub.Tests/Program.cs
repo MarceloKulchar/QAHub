@@ -1,5 +1,8 @@
 using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
+using DocumentFormat.OpenXml;
+using DocumentFormat.OpenXml.Packaging;
+using DocumentFormat.OpenXml.Spreadsheet;
 using QAHub.Core;
 using QAHub.Core.Entities;
 using QAHub.Core.Interfaces;
@@ -26,7 +29,10 @@ var tests = new (string Name, Action Run)[]
     ("Reordering evidence persists and keeps the chain intact", ReorderPersistsAndKeepsChain),
     ("Soft delete hides evidence but preserves chain and trace", SoftDeleteHidesButPreservesChain),
     ("Session fields round-trip and reach docx + manifest", SessionFieldsReachReport),
-    ("Steps round-trip, capture assigns active step, docx sections by step", StepsRoundTripAndReport)
+    ("Steps round-trip, capture assigns active step, docx sections by step", StepsRoundTripAndReport),
+    ("CPM result/HU and tech note round-trip and reach docx + manifest", CpmResultStoryRefTechNoteReport),
+    ("Bulk case parser splits cases and steps", BulkCaseParserSplitsCasesAndSteps),
+    ("ALM Excel importer parses cases and steps", AlmExcelImporterParsesCasesAndSteps)
 };
 
 int failed = 0;
@@ -357,6 +363,44 @@ static void SoftDeleteHidesButPreservesChain()
     Assert(manifest.Contains("\"is_deleted\": true"), "Manifest should trace the deleted flag.");
 }
 
+static void CpmResultStoryRefTechNoteReport()
+{
+    using var scope = new TempAppHome();
+    var store = new SqliteEvidenceStore(Path.Combine(scope.Root, "qahub.db"), RandomNumberGenerator.GetBytes(32));
+    var pipeline = new EvidencePipeline(store, new PassThroughWatermark());
+    var session = pipeline.EnsureActiveSession();
+
+    var cpm = store.CreateCpm(session.Id, "CPM-010 Transferencia");
+    store.SetCpmResult(cpm.Id, "fail");
+    store.SetCpmStoryRef(cpm.Id, "HU-4521");
+
+    var ev = pipeline.Process("png"u8.ToArray(), "full");
+    store.UpdateTechNote(ev.Id, "//input[@id='monto']");
+
+    var loadedCpm = store.GetCpms(session.Id).Single();
+    Assert(loadedCpm.Result == "fail", "CPM result should round-trip.");
+    Assert(loadedCpm.StoryRef == "HU-4521", "CPM story ref should round-trip.");
+    Assert(store.GetEvidence(session.Id).Single().TechNote == "//input[@id='monto']", "Tech note should round-trip.");
+    Assert(store.VerifyRecordChain(session.Id).All(r => r.IsValid), "Tech note (mutable) must not break the chain.");
+
+    var exporter = new DocxExporter();
+    var sessionRow = store.GetSessions().Single(s => s.Id == session.Id);
+    string output = exporter.Export(sessionRow, Array.Empty<SessionField>(), store.GetCpms(session.Id),
+        store.GetStepsForSession(session.Id), store.GetEvidence(session.Id), scope.Root);
+
+    using var zip = System.IO.Compression.ZipFile.OpenRead(output);
+    using var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open());
+    string xml = reader.ReadToEnd();
+    Assert(xml.Contains("Resultado: Fail"), "Docx should print the CPM result.");
+    Assert(xml.Contains("HU-4521"), "Docx should print the CPM story ref.");
+    Assert(xml.Contains("//input[@id='monto']"), "Docx should print the tech note.");
+
+    string manifest = File.ReadAllText(Path.Combine(
+        Path.GetDirectoryName(output)!, Path.GetFileNameWithoutExtension(output) + ".manifest.json"));
+    Assert(manifest.Contains("\"result_summary\""), "Manifest should include the result summary.");
+    Assert(manifest.Contains("\"tech_note\""), "Manifest should include the tech note.");
+}
+
 static void StepsRoundTripAndReport()
 {
     using var scope = new TempAppHome();
@@ -555,6 +599,100 @@ static void ExecuteSql(string dbPath, string sql)
     cmd.ExecuteNonQuery();
 }
 
+static void BulkCaseParserSplitsCasesAndSteps()
+{
+    var cases = BulkCaseParser.Parse(
+        "Login OK\n\tPaso 1: ingresar\n\tVer dashboard\nLogin bloqueado\n- Usuario inexistente");
+
+    Assert(cases.Count == 2, "Expected 2 cases parsed.");
+    Assert(cases[0].Name == "Login OK", "First case name mismatch.");
+    Assert(cases[0].Steps.SequenceEqual(new[] { "ingresar", "Ver dashboard" }),
+        "First case steps mismatch (step prefix should be stripped).");
+    Assert(cases[1].Name == "Login bloqueado", "Second case name mismatch.");
+    Assert(cases[1].Steps.SequenceEqual(new[] { "Usuario inexistente" }),
+        "Second case steps mismatch (bullet should be stripped).");
+
+    Assert(BulkCaseParser.Parse("").Count == 0, "Empty input should yield no cases.");
+    // Un paso "huérfano" (sin caso previo) se trata como un caso.
+    Assert(BulkCaseParser.Parse("\torphan").Count == 1, "Leading indented line should become a case.");
+}
+
+static void AlmExcelImporterParsesCasesAndSteps()
+{
+    string path = Path.Combine(Path.GetTempPath(), $"qahub_alm_{Guid.NewGuid():N}.xlsx");
+    try
+    {
+        BuildSampleAlmXlsx(path);
+        var cases = AlmCaseImporter.Parse(path);
+
+        Assert(cases.Count == 2, "Expected 2 cases imported.");
+        Assert(cases[0].Name == "CPM01 - Login", "First case name mismatch.");
+        Assert(cases[0].Steps.SequenceEqual(new[] { "Ingresar credenciales", "Ver dashboard" }),
+            "First case steps mismatch (Description column).");
+        Assert(cases[1].Name == "CPM02 - Logout", "Second case name mismatch.");
+        Assert(cases[1].Steps.SequenceEqual(new[] { "Cerrar sesión" }), "Second case steps mismatch.");
+
+        // La referencia se arma con la metadata de ALM (Test ID / Prioridad / Tipo / Estado).
+        Assert(cases[0].Reference.Contains("ALM 648005"), "Reference should include the ALM Test ID.");
+        Assert(cases[0].Reference.Contains("Prioridad: Baja"), "Reference should include Prioridad.");
+        Assert(cases[0].Reference.Contains("Tipo: Manual"), "Reference should include Tipo.");
+        Assert(cases[0].Reference.Contains("Estado: Activo"), "Reference should include Estado.");
+        Assert(cases[1].Reference.Contains("ALM 649000"), "Second case reference should include its Test ID.");
+    }
+    finally
+    {
+        try { File.Delete(path); } catch { /* best effort */ }
+    }
+
+    // Construye un .xlsx con SHARED STRINGS (igual que un export real de ALM).
+    static void BuildSampleAlmXlsx(string path)
+    {
+        using var doc = SpreadsheetDocument.Create(path, SpreadsheetDocumentType.Workbook);
+        var wbPart = doc.AddWorkbookPart();
+        wbPart.Workbook = new Workbook();
+
+        var sstPart = wbPart.AddNewPart<SharedStringTablePart>();
+        sstPart.SharedStringTable = new SharedStringTable();
+        var interned = new Dictionary<string, int>();
+        int Intern(string s)
+        {
+            if (interned.TryGetValue(s, out int i)) return i;
+            sstPart.SharedStringTable.Append(new SharedStringItem(new Text(s)));
+            i = interned.Count;
+            interned[s] = i;
+            return i;
+        }
+
+        var wsPart = wbPart.AddNewPart<WorksheetPart>();
+        var sheetData = new SheetData();
+        wsPart.Worksheet = new Worksheet(sheetData);
+        var sheets = wbPart.Workbook.AppendChild(new Sheets());
+        sheets.Append(new Sheet { Id = wbPart.GetIdOfPart(wsPart), SheetId = 1, Name = "Sheet1" });
+
+        Cell SC(string colRef, string text) => new()
+        {
+            CellReference = colRef,
+            DataType = CellValues.SharedString,
+            CellValue = new CellValue(Intern(text).ToString())
+        };
+        Row R(uint r, params Cell[] cs)
+        {
+            var row = new Row { RowIndex = r };
+            foreach (var c in cs) row.Append(c);
+            return row;
+        }
+
+        sheetData.Append(R(1, SC("A1", "Test ID"), SC("B1", "Nombre Test"), SC("C1", "Step Name (Design Steps)"),
+            SC("D1", "Description (Design Steps)"), SC("E1", "Prioridad"), SC("F1", "Tipo"), SC("G1", "Estado")));
+        sheetData.Append(R(2, SC("A2", "648005"), SC("B2", "CPM01 - Login"), SC("C2", "Step 1"),
+            SC("D2", "Ingresar credenciales"), SC("E2", "Baja"), SC("F2", "Manual"), SC("G2", "Activo")));
+        sheetData.Append(R(3, SC("C3", "Step 2"), SC("D3", "Ver dashboard")));
+        sheetData.Append(R(4, SC("A4", "649000"), SC("B4", "CPM02 - Logout"), SC("C4", "Step 1"),
+            SC("D4", "Cerrar sesión"), SC("E4", "Alta"), SC("F4", "Manual"), SC("G4", "Activo")));
+        wbPart.Workbook.Save();
+    }
+}
+
 static void Assert(bool condition, string message)
 {
     if (!condition) throw new InvalidOperationException(message);
@@ -613,6 +751,8 @@ sealed class FailingStore : IEvidenceStore
     public IReadOnlyList<TestSession> GetSessions() => throw new NotSupportedException();
     public Cpm CreateCpm(long sessionId, string name) => throw new NotSupportedException();
     public void RenameCpm(long cpmId, string name) => throw new NotSupportedException();
+    public void SetCpmResult(long cpmId, string result) => throw new NotSupportedException();
+    public void SetCpmStoryRef(long cpmId, string storyRef) => throw new NotSupportedException();
     public void RenameStep(long stepId, string name) => throw new NotSupportedException();
     public IReadOnlyList<Cpm> GetCpms(long sessionId) => throw new NotSupportedException();
     public void SetActiveCpm(long sessionId, long? cpmId) => throw new NotSupportedException();
@@ -625,6 +765,7 @@ sealed class FailingStore : IEvidenceStore
     public Evidence AddEvidence(Evidence evidence) => throw new InvalidOperationException("DB unavailable");
     public IReadOnlyList<Evidence> GetEvidence(long sessionId, bool includeDeleted = false) => throw new NotSupportedException();
     public void UpdateNote(long evidenceId, string note) => throw new NotSupportedException();
+    public void UpdateTechNote(long evidenceId, string techNote) => throw new NotSupportedException();
     public void SetExcluded(long evidenceId, bool isExcluded) => throw new NotSupportedException();
     public void SetDeleted(long evidenceId, bool isDeleted) => throw new NotSupportedException();
     public void ReorderEvidence(long sessionId, IReadOnlyList<long> orderedIds) => throw new NotSupportedException();

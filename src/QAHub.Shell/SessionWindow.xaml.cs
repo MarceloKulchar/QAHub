@@ -5,7 +5,9 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Documents;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using QAHub.Core;
 using QAHub.Core.Entities;
@@ -27,13 +29,17 @@ public partial class SessionWindow : Window
     private readonly ObservableCollection<EvidenceRow> _rows = new();
     private IReadOnlyList<Cpm> _cpms = Array.Empty<Cpm>();
     private IReadOnlyList<Step> _steps = Array.Empty<Step>();
-    private bool _loadingCpms;   // evita que poblar el combo dispare SetActiveCpm
-    private bool _loadingSteps;  // ídem para el combo de pasos
     private bool _capturing;     // evita reentradas de los botones de captura
     private bool _showDeleted;   // mostrar evidencias eliminadas lógicamente
     private EvidenceRow? _dragRow; // fila tomada para reordenar por arrastre
-    private ListCollectionView _view = null!; // vista agrupada/filtrada de _rows
-    private string _search = string.Empty;     // texto del filtro
+    private ListCollectionView _view = null!;     // vista agrupada/filtrada (galería)
+    private string _search = string.Empty;        // texto del filtro
+    private readonly ObservableCollection<CaseNode> _caseNodes = new(); // árbol del navegador
+    private bool _focused;                          // true = vista enfocada en un solo caso
+    private string _caseSearch = string.Empty;      // filtro del buscador de casos (navegador)
+    private long? _navCpmFilter;                   // caso enfocado (null = caso "general")
+    private long? _navStepFilter;                  // paso enfocado dentro del caso (opcional)
+    private bool _navSelecting;                    // evita reentradas al seleccionar en el árbol
 
     public SessionWindow(
         IEvidenceStore store,
@@ -59,15 +65,16 @@ public partial class SessionWindow : Window
         // se preserva el orden de _rows dentro de cada grupo (lo controla sort_order
         // al cargar y el reordenamiento por arrastre).
         _view = new ListCollectionView(_rows);
-        _view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(EvidenceRow.CpmHeader)));
-        _view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(EvidenceRow.StepHeader)));
-        _view.Filter = o => o is not EvidenceRow r || MatchesSearch(r);
+        SetFocusGrouping(false); // overview: agrupa por CPM → paso
+        // Los tiles fantasma (placeholders) ignoran la búsqueda pero respetan el filtro del navegador.
+        _view.Filter = o => o is not EvidenceRow r || (MatchesNav(r) && (r.IsPlaceholder || MatchesSearch(r)));
         EvidenceList.ItemsSource = _view;
+
+        CaseTree.ItemsSource = _caseNodes;
 
         LoadSession();
 
         SessionNameBox.LostFocus += (_, _) => SaveSessionHeader();
-        StoryRefBox.LostFocus += (_, _) => SaveSessionHeader();
     }
 
     public void UpdateHotkeysLabel(AppConfig config)
@@ -81,13 +88,10 @@ public partial class SessionWindow : Window
     private void SaveSessionHeader()
     {
         string name = string.IsNullOrWhiteSpace(SessionNameBox.Text) ? _session.Name : SessionNameBox.Text.Trim();
-        string storyRef = StoryRefBox.Text.Trim();
+        if (name == _session.Name) return;
 
-        if (name == _session.Name && storyRef == _session.StoryRef) return;
-
-        _store.UpdateSession(_session.Id, name, storyRef);
+        _store.UpdateSession(_session.Id, name, _session.StoryRef);
         _session.Name = name;
-        _session.StoryRef = storyRef;
         Title = $"QA Hub — {_session.Name} ({_rows.Count} evidencias)";
     }
 
@@ -95,76 +99,82 @@ public partial class SessionWindow : Window
     {
         _session = _pipeline.EnsureActiveSession();
         SessionNameBox.Text = _session.Name;
-        StoryRefBox.Text = _session.StoryRef;
         LoadCpms();
         RefreshGrid();
+        UpdateReportFieldsButton();
     }
 
-    /// <summary>Recarga el combo de CPMs y selecciona el activo de la sesión.</summary>
+    /// <summary>Recarga los CPM y pasos de la sesión (el activo se ve en el navegador y la barra).</summary>
     private void LoadCpms()
     {
-        _loadingCpms = true;
-        try
-        {
-            _cpms = _store.GetCpms(_session.Id);
-            var items = new List<CpmItem> { new(null, "— Sin CPM —") };
-            items.AddRange(_cpms.Select(c => new CpmItem(c.Id, c.Name)));
-            CpmCombo.ItemsSource = items;
-            CpmCombo.SelectedItem =
-                items.FirstOrDefault(i => i.Id == _session.ActiveCpmId) ?? items[0];
-        }
-        finally
-        {
-            _loadingCpms = false;
-        }
-        LoadSteps();
-    }
-
-    /// <summary>Recarga los pasos de la sesión y el combo de paso activo (los del CPM activo).</summary>
-    private void LoadSteps()
-    {
+        _cpms = _store.GetCpms(_session.Id);
         _steps = _store.GetStepsForSession(_session.Id);
-        _loadingSteps = true;
-        try
-        {
-            var ofActiveCpm = _session.ActiveCpmId is long cpm
-                ? _steps.Where(s => s.CpmId == cpm).ToList()
-                : new List<Step>();
-
-            var items = new List<StepItem> { new(null, "— Sin paso —") };
-            items.AddRange(ofActiveCpm.Select(s => new StepItem(s.Id, s.Name)));
-            StepCombo.ItemsSource = items;
-            StepCombo.SelectedItem = items.FirstOrDefault(i => i.Id == _session.ActiveStepId) ?? items[0];
-
-            // Sin CPM activo no tiene sentido elegir paso.
-            StepCombo.IsEnabled = _session.ActiveCpmId is not null;
-            NewStepButton.IsEnabled = _session.ActiveCpmId is not null;
-        }
-        finally
-        {
-            _loadingSteps = false;
-        }
+        UpdateScopeBreadcrumb();
     }
 
-    private void CpmCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>
+    /// Reconstruye la "miga de pan" (breadcrumb) del alcance actual:
+    /// Todos los casos › Caso › Paso. Los segmentos anteriores son clickeables para
+    /// "subir" de nivel. El nivel mostrado es a la vez el destino de las capturas.
+    /// </summary>
+    private void UpdateScopeBreadcrumb()
     {
-        if (_loadingCpms || CpmCombo.SelectedItem is not CpmItem item) return;
+        if (ScopeBreadcrumb is null) return;
+        ScopeBreadcrumb.Children.Clear();
 
-        _store.SetActiveCpm(_session.Id, item.Id); // limpia el paso activo en la base
-        _session.ActiveCpmId = item.Id;
-        _session.ActiveStepId = null;
-        Log.Info($"Active CPM set to {(item.Id is null ? "none" : $"#{item.Id} ({item.Name})")}.");
-        LoadSteps();
+        bool atRoot = !_focused;
+        ScopeBreadcrumb.Children.Add(Crumb("Todos los casos", clickable: !atRoot,
+            isCurrent: atRoot, () => NavShowAll_Click(this, new RoutedEventArgs())));
+
+        if (_focused)
+        {
+            string caseName = _navCpmFilter is long cpmId
+                ? _cpms.FirstOrDefault(c => c.Id == cpmId)?.Name ?? "Sin CPM"
+                : "Sin CPM (generales)";
+            ScopeBreadcrumb.Children.Add(Chevron());
+            ScopeBreadcrumb.Children.Add(Crumb(caseName, clickable: _navStepFilter is not null,
+                isCurrent: _navStepFilter is null, () => EnterFocus(_navCpmFilter, null)));
+        }
+
+        if (_navStepFilter is long stepId)
+        {
+            string stepName = _steps.FirstOrDefault(s => s.Id == stepId)?.Name ?? "—";
+            ScopeBreadcrumb.Children.Add(Chevron());
+            ScopeBreadcrumb.Children.Add(Crumb(stepName, clickable: false, isCurrent: true, null));
+        }
     }
 
-    private void StepCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>Segmento del breadcrumb: link clickeable (subir) o nivel actual (negrita).</summary>
+    private TextBlock Crumb(string text, bool clickable, bool isCurrent, Action? onClick)
     {
-        if (_loadingSteps || StepCombo.SelectedItem is not StepItem item) return;
-
-        _store.SetActiveStep(_session.Id, item.Id);
-        _session.ActiveStepId = item.Id;
-        Log.Info($"Active step set to {(item.Id is null ? "none" : $"#{item.Id} ({item.Name})")}.");
+        var tb = new TextBlock
+        {
+            Text = text,
+            VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 12,
+            FontWeight = isCurrent ? FontWeights.SemiBold : FontWeights.Normal
+        };
+        if (clickable)
+        {
+            tb.Foreground = ThemeManager.Get("Theme.Accent");
+            tb.Cursor = Cursors.Hand;
+            tb.TextDecorations = TextDecorations.Underline;
+            if (onClick is not null) tb.MouseLeftButtonUp += (_, _) => onClick();
+        }
+        else
+        {
+            tb.Foreground = ThemeManager.Get(isCurrent ? "Theme.Text" : "Theme.TextMuted");
+        }
+        return tb;
     }
+
+    private TextBlock Chevron() => new()
+    {
+        Text = "  ›  ",
+        VerticalAlignment = VerticalAlignment.Center,
+        FontSize = 12,
+        Foreground = ThemeManager.Get("Theme.TextMuted")
+    };
 
     private void NewCpmButton_Click(object sender, RoutedEventArgs e)
     {
@@ -178,7 +188,38 @@ public partial class SessionWindow : Window
         _session.ActiveCpmId = cpm.Id;
         _session.ActiveStepId = null;
         LoadCpms();
+        RefreshGrid();
         Log.Info($"Created CPM #{cpm.Id} ({cpm.Name}) in session #{_session.Id}.");
+    }
+
+    /// <summary>Crea varios casos (y sus pasos) de un saque, pegando una lista.</summary>
+    private void BulkCasesButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new BulkCasesWindow { Owner = this };
+        if (dialog.ShowDialog() != true || dialog.Cases.Count == 0) return;
+
+        long? firstCpmId = null;
+        int steps = 0;
+        foreach (var c in dialog.Cases)
+        {
+            var cpm = _store.CreateCpm(_session.Id, c.Name);
+            firstCpmId ??= cpm.Id;
+            // Referencia (HU / metadata de ALM) si vino en la importación.
+            if (!string.IsNullOrWhiteSpace(c.Reference))
+                _store.SetCpmStoryRef(cpm.Id, c.Reference);
+            foreach (var step in c.Steps)
+            {
+                _store.CreateStep(cpm.Id, step);
+                steps++;
+            }
+        }
+
+        // Dejamos activo el primer caso creado, listo para capturar.
+        _session.ActiveCpmId = firstCpmId;
+        _session.ActiveStepId = null;
+        LoadCpms();
+        RefreshGrid();
+        Log.Info($"Bulk-created {dialog.Cases.Count} CPM(s) and {steps} step(s) in session #{_session.Id}.");
     }
 
     // ---------------- Acciones desde la tarjeta de un CPM (botón ⋮) ----------------
@@ -274,15 +315,51 @@ public partial class SessionWindow : Window
             "Nombre del nuevo CPM (se moverán ahí las evidencias generales):") { Owner = this };
         if (ask.ShowDialog() != true) return;
 
-        var newCpm = _store.CreateCpm(_session.Id, ask.Value);
+        ConvertGeneralToCpm(ask.Value);
+        LoadCpms();
+        RefreshGrid();
+    }
+
+    /// <summary>
+    /// Convierte la sección "Sin CPM" en un caso real: crea el CPM y mueve ahí todas
+    /// las evidencias generales (sin CPM o con un CPM ya inexistente). La asignación de
+    /// CPM es mutable y queda fuera del HMAC, así que no rompe la cadena.
+    /// </summary>
+    private Cpm ConvertGeneralToCpm(string name)
+    {
+        var newCpm = _store.CreateCpm(_session.Id, name);
         foreach (var ev in _store.GetEvidence(_session.Id, includeDeleted: true)
                                  .Where(ev => ev.CpmId is null || _cpms.All(c => c.Id != ev.CpmId)))
             _store.AssignEvidenceCpm(ev.Id, newCpm.Id);
         _session.ActiveCpmId = newCpm.Id;
         _session.ActiveStepId = null;
+        Log.Info($"Converted general section into CPM #{newCpm.Id} ('{name}').");
+        return newCpm;
+    }
+
+    /// <summary>Setea el resultado de prueba (Pass/Fail/Blocked/Skipped) del CPM de la tarjeta.</summary>
+    private void SetResultFromHeader_Click(object sender, RoutedEventArgs e)
+    {
+        if (CpmFromHeaderMenu(sender) is not { } cpm) return;
+        if ((sender as MenuItem)?.Tag is not string result) return;
+
+        _store.SetCpmResult(cpm.Id, result);
+        Log.Info($"Set CPM #{cpm.Id} result = {result}.");
         LoadCpms();
         RefreshGrid();
-        Log.Info($"Converted general section into CPM #{newCpm.Id} ('{ask.Value}').");
+    }
+
+    private void SetStoryRefFromHeader_Click(object sender, RoutedEventArgs e)
+    {
+        if (CpmFromHeaderMenu(sender) is not { } cpm) return;
+        var prompt = new PromptWindow("QA Hub — HU / Referencia del caso",
+            "Historia de usuario o requerimiento vinculado a este CPM:", cpm.StoryRef) { Owner = this };
+        if (prompt.ShowDialog() != true) return;
+
+        _store.SetCpmStoryRef(cpm.Id, prompt.Value);
+        Log.Info($"Set CPM #{cpm.Id} story ref = '{prompt.Value}'.");
+        LoadCpms();
+        RefreshGrid();
     }
 
     private void RenameStepFromHeader_Click(object sender, RoutedEventArgs e)
@@ -299,37 +376,25 @@ public partial class SessionWindow : Window
 
         _store.RenameStep(step.Id, prompt.Value);
         Log.Info($"Renamed step #{step.Id} to '{prompt.Value}'.");
-        LoadSteps();
+        LoadCpms();
         RefreshGrid();
     }
 
-    private void NewStepButton_Click(object sender, RoutedEventArgs e)
+    /// <summary>Etiqueta legible (ISTQB) del resultado guardado de un CPM.</summary>
+    internal static string ResultLabel(string? result) => result switch
     {
-        if (_session.ActiveCpmId is not long cpmId)
-        {
-            MessageBox.Show(this, "Primero elegí un CPM activo: los pasos viven dentro de un CPM.",
-                "QA Hub", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-
-        var prompt = new PromptWindow("QA Hub — Nuevo paso",
-            "Nombre del paso (p. ej. \"Paso 1: login\"). Las próximas capturas se asignarán a él:")
-        { Owner = this };
-
-        if (prompt.ShowDialog() != true) return;
-
-        var step = _store.CreateStep(cpmId, prompt.Value);
-        _store.SetActiveStep(_session.Id, step.Id);
-        _session.ActiveStepId = step.Id;
-        LoadSteps();
-        RefreshGrid();
-        Log.Info($"Created step #{step.Id} ({step.Name}) in CPM #{cpmId}.");
-    }
+        "pass" => "Pass",
+        "fail" => "Fail",
+        "blocked" => "Blocked",
+        "skipped" => "Skipped",
+        _ => "Sin evaluar"   // resultado de prueba sin asignar (distinto de la integridad "Pendiente")
+    };
 
     public void RefreshGrid()
     {
         var cpmNames = _cpms.ToDictionary(c => c.Id, c => c.Name);
         var stepNames = _steps.ToDictionary(s => s.Id, s => s.Name);
+        var cpmResults = _cpms.ToDictionary(c => c.Id, c => ResultLabel(c.Result));
         var all = _store.GetEvidence(_session.Id, includeDeleted: _showDeleted).ToList();
 
         _rows.Clear();
@@ -340,6 +405,7 @@ public partial class SessionWindow : Window
         foreach (var cpm in _cpms)
         {
             string cpmHeader = $"CPM: {cpm.Name}";
+            string result = ResultLabel(cpm.Result);
             var cpmEv = all.Where(e => e.CpmId == cpm.Id).ToList();
             var cpmSteps = _steps.Where(s => s.CpmId == cpm.Id).ToList();
 
@@ -348,41 +414,179 @@ public partial class SessionWindow : Window
                 string stepHeader = $"Paso: {step.Name}";
                 var stepEv = cpmEv.Where(e => e.StepId == step.Id).ToList();
                 if (stepEv.Count > 0)
-                    foreach (var e in stepEv) _rows.Add(new EvidenceRow(e, cpmNames, stepNames));
+                    foreach (var e in stepEv) _rows.Add(new EvidenceRow(e, cpmNames, stepNames, cpmResults));
                 else
-                    _rows.Add(EvidenceRow.Placeholder(cpm.Id, cpmHeader, step.Id, stepHeader));
+                    _rows.Add(EvidenceRow.Placeholder(cpm.Id, cpmHeader, step.Id, stepHeader, result));
             }
 
             // Evidencia del CPM sin paso (o con un paso ya inexistente).
             var noStep = cpmEv.Where(e => e.StepId is null || cpmSteps.All(s => s.Id != e.StepId)).ToList();
-            foreach (var e in noStep) _rows.Add(new EvidenceRow(e, cpmNames, stepNames));
+            foreach (var e in noStep) _rows.Add(new EvidenceRow(e, cpmNames, stepNames, cpmResults));
 
             // CPM totalmente vacío (sin pasos y sin evidencia): tile fantasma.
             if (cpmSteps.Count == 0 && cpmEv.Count == 0)
-                _rows.Add(EvidenceRow.Placeholder(cpm.Id, cpmHeader, null, string.Empty));
+                _rows.Add(EvidenceRow.Placeholder(cpm.Id, cpmHeader, null, string.Empty, result));
         }
 
         // Evidencias generales (sin CPM o de un CPM inexistente).
         var general = all.Where(e => e.CpmId is null || _cpms.All(c => c.Id != e.CpmId)).ToList();
-        foreach (var e in general) _rows.Add(new EvidenceRow(e, cpmNames, stepNames));
+        foreach (var e in general) _rows.Add(new EvidenceRow(e, cpmNames, stepNames, cpmResults));
 
         int visibles = _rows.Count(r => !r.IsPlaceholder && !r.IsDeleted);
         Title = $"QA Hub — {_session.Name} ({visibles} evidencias)";
+        LoadNavigator();
+
+        string activeCpm = _session.ActiveCpmId is long acid
+            ? _cpms.FirstOrDefault(c => c.Id == acid)?.Name ?? "—"
+            : "Sin CPM";
+        StatusActiveCpm.Text = $"·  CPM activo: {activeCpm}";
+        StatusCounts.Text = $"·  {_cpms.Count} caso(s) · {visibles} evidencia(s)";
+        UpdateSessionSummary();
+
         RefreshRecordChain();
         UpdatePreview(SelectedRow);
+        EvidenceChanged?.Invoke(); // sincroniza el navegador de captura rápida (si está abierto)
+    }
+
+    /// <summary>
+    /// Tablero de la sesión: desglosa los casos por resultado ISTQB (con color) y
+    /// muestra el progreso = casos con resultado asignado sobre el total.
+    /// </summary>
+    private void UpdateSessionSummary()
+    {
+        if (StatusResults is null) return;
+
+        int pass = 0, fail = 0, blocked = 0, skipped = 0, pending = 0;
+        foreach (var cpm in _cpms)
+            switch (ResultLabel(cpm.Result))
+            {
+                case "Pass": pass++; break;
+                case "Fail": fail++; break;
+                case "Blocked": blocked++; break;
+                case "Skipped": skipped++; break;
+                default: pending++; break;
+            }
+
+        StatusResults.Inlines.Clear();
+        StatusResults.Inlines.Add(new Run("·  "){ Foreground = ThemeManager.Get("Theme.TextMuted") });
+        AddResult("✓", pass, Color.FromRgb(0x43, 0xA0, 0x46));
+        AddResult("✗", fail, Color.FromRgb(0xE5, 0x39, 0x35));
+        AddResult("⛔", blocked, Color.FromRgb(0xFB, 0x8C, 0x00));
+        AddResult("⏭", skipped, Color.FromRgb(0x8A, 0x93, 0xA0));
+        AddResult("⏳", pending, Color.FromRgb(0x8A, 0x93, 0xA0));
+
+        int total = _cpms.Count;
+        int done = pass + fail + blocked + skipped;
+        double pct = total == 0 ? 0 : done * 100.0 / total;
+        StatusProgress.Value = pct;
+        StatusProgress.Visibility = total == 0 ? Visibility.Collapsed : Visibility.Visible;
+        StatusProgressLabel.Text = total == 0 ? string.Empty : $"{done}/{total} evaluados";
+
+        void AddResult(string glyph, int count, Color color)
+        {
+            StatusResults.Inlines.Add(new Run($"{glyph} {count}   ")
+            {
+                Foreground = count > 0 ? new SolidColorBrush(color) : ThemeManager.Get("Theme.TextMuted")
+            });
+        }
     }
 
     private void ShowDeletedCheck_Changed(object sender, RoutedEventArgs e)
     {
-        _showDeleted = ShowDeletedCheck.IsChecked == true;
+        _showDeleted = ShowDeletedMenuItem.IsChecked;
         RefreshGrid();
     }
 
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+
+    /// <summary>
+    /// Filtro de la galería según el foco: en overview (sin foco) se ve todo; al
+    /// entrar a un caso, solo ese caso (y opcionalmente un paso). El caso "general"
+    /// (CpmId null) matchea las evidencias sin CPM.
+    /// </summary>
+    private bool MatchesNav(EvidenceRow r)
     {
-        _search = SearchBox.Text.Trim();
-        _view?.Refresh();   // re-aplica el filtro sobre la galería
+        if (!_focused) return true;                       // overview: todo
+        if (r.CpmId != _navCpmFilter) return false;       // null == null → caso general
+        return _navStepFilter is null || r.StepId == _navStepFilter;
     }
+
+    // ---------------- Navegador de Casos (panel izquierdo) ----------------
+
+    /// <summary>Reconstruye el árbol de Casos → Pasos con resultado y conteos.</summary>
+    private void LoadNavigator()
+    {
+        // Conteos por (cpm) y (cpm, paso) sobre evidencias reales no eliminadas.
+        var real = _rows.Where(r => !r.IsPlaceholder && !r.IsDeleted).ToList();
+
+        _navSelecting = true;
+        _caseNodes.Clear();
+        foreach (var cpm in _cpms)
+        {
+            // Buscador de casos: si hay filtro, solo los que coinciden por nombre.
+            if (_caseSearch.Length > 0 &&
+                !cpm.Name.Contains(_caseSearch, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var node = new CaseNode
+            {
+                CpmId = cpm.Id,
+                Name = cpm.Name,
+                Result = ResultLabel(cpm.Result),
+                Count = real.Count(r => r.CpmId == cpm.Id),
+                IsActive = _session.ActiveCpmId == cpm.Id
+            };
+            foreach (var step in _steps.Where(s => s.CpmId == cpm.Id))
+                node.Steps.Add(new StepNode
+                {
+                    CpmId = cpm.Id,
+                    StepId = step.Id,
+                    Name = step.Name,
+                    Count = real.Count(r => r.StepId == step.Id)
+                });
+            // "+ paso" al final del caso (siempre el último), para sumar otro paso.
+            node.Steps.Add(new StepNode { CpmId = cpm.Id, StepId = null, IsAddStep = true, Name = "➕ Agregar paso" });
+            _caseNodes.Add(node);
+        }
+
+        const string generalName = "Sin CPM (generales)";
+        bool hasGeneral = real.Any(r => r.CpmId is null);
+        bool generalMatches = _caseSearch.Length == 0 ||
+            generalName.Contains(_caseSearch, StringComparison.OrdinalIgnoreCase);
+        if (hasGeneral && generalMatches)
+            _caseNodes.Add(new CaseNode
+            {
+                CpmId = null,
+                Name = generalName,
+                Result = string.Empty,
+                Count = real.Count(r => r.CpmId is null)
+            });
+        _navSelecting = false;
+    }
+
+    private void CaseTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
+    {
+        if (_navSelecting) return;
+        switch (e.NewValue)
+        {
+            // El nodo "➕ Agregar paso": no entra al caso, crea un paso nuevo.
+            case StepNode { IsAddStep: true } add:
+                AddStepToCpm(add.CpmId);
+                return;
+            case CaseNode c:
+                c.IsExpanded = true;       // "entrar" al caso muestra sus pasos
+                EnterFocus(c.CpmId, null);
+                break;
+            case StepNode s:
+                EnterFocus(s.CpmId, s.StepId);
+                break;
+            default: return;
+        }
+    }
+
+    private void NavShowAll_Click(object sender, RoutedEventArgs e) => ExitFocus();
+
+    // Nota: el toggle del panel, el clic derecho y el renombrado inline del
+    // navegador viven en SessionWindow.Navigator.cs (misma clase, partial).
 
     /// <summary>Filtro de la galería: por nota, CPM, paso, estado, tipo, hash o #.</summary>
     private bool MatchesSearch(EvidenceRow r)
@@ -414,8 +618,6 @@ public partial class SessionWindow : Window
             Log.Error("Record chain verification failed.", ex);
         }
     }
-
-    private void RefreshButton_Click(object sender, RoutedEventArgs e) => RefreshGrid();
 
     private void VerifyAllButton_Click(object sender, RoutedEventArgs e)
     {
@@ -460,6 +662,25 @@ public partial class SessionWindow : Window
     private void ExportWordButton_Click(object sender, RoutedEventArgs e) => ExportReport(_wordExporter, "Word");
 
     private void ExportPdfButton_Click(object sender, RoutedEventArgs e) => ExportReport(_pdfExporter, "PDF");
+
+    /// <summary>Edita los campos de la carátula (Proyecto/QA/Legajo/Ambiente…) que salen en Word/PDF.</summary>
+    private void ReportFieldsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var current = _store.GetSessionFields(_session.Id);
+        var dialog = new ReportFieldsWindow(current) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+
+        _store.SetSessionFields(_session.Id, dialog.Fields);
+        UpdateReportFieldsButton();
+        Log.Info($"Updated {dialog.Fields.Count} report cover field(s) for session #{_session.Id}.");
+    }
+
+    /// <summary>Muestra en el botón cuántos campos de carátula hay cargados.</summary>
+    private void UpdateReportFieldsButton()
+    {
+        int n = _store.GetSessionFields(_session.Id).Count;
+        ReportFieldsMenuItem.Header = n == 0 ? "Carátula…" : $"Carátula… ({n})";
+    }
 
     /// <summary>Exporta los CPM elegidos de la sesión en un solo documento, seccionado por CPM y paso.</summary>
     private void ExportReport(IExporter exporter, string formatName)
@@ -560,6 +781,10 @@ public partial class SessionWindow : Window
     }
 
     private async void CaptureRegionButton_Click(object sender, RoutedEventArgs e)
+        => await CaptureRegionInternalAsync();
+
+    /// <summary>Núcleo de la captura de región (reusable desde el botón y el navegador flotante).</summary>
+    private async Task CaptureRegionInternalAsync()
     {
         if (_capturing) return;
         _capturing = true;
@@ -757,7 +982,7 @@ public partial class SessionWindow : Window
 
     private void EvidenceList_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
-        if (EvidenceList.ContextMenu is not { } menu) return;
+        if (sender is not FrameworkElement { ContextMenu: { } menu }) return;
 
         menu.Items.Clear();
         var rows = SelectedRows;
@@ -911,6 +1136,15 @@ public partial class SessionWindow : Window
         Log.Info($"Updated note for evidence #{row.Id}.");
     }
 
+    private void TechNoteBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (SelectedRow is not { } row) return;
+        if (TechNoteBox.Text == row.TechNote) return;
+        _store.UpdateTechNote(row.Id, TechNoteBox.Text);
+        row.TechNote = TechNoteBox.Text;
+        Log.Info($"Updated tech note for evidence #{row.Id}.");
+    }
+
     // ---------------- Reordenar / mover arrastrando un tile ----------------
     // Arrastrar dentro de la misma sección (CPM + paso) reordena en vivo.
     // Soltar sobre una evidencia de OTRO paso o CPM mueve la evidencia ahí.
@@ -1041,7 +1275,11 @@ public partial class SessionWindow : Window
                 row.CpmId,
                 row.StepId);
 
-            Log.Info($"Annotated evidence #{row.Id} into new evidence #{evidence.Id}.");
+            // La anotada reemplaza a la original: ocultamos la fuente (borrado lógico,
+            // recuperable con "Mostrar eliminadas"). Nunca se borra el archivo físico.
+            _store.SetDeleted(row.Id, true);
+
+            Log.Info($"Annotated evidence #{row.Id} into new evidence #{evidence.Id}; original hidden.");
             RefreshGridAndSelect(evidence.Id);
         }
         catch (Exception ex)
@@ -1237,8 +1475,33 @@ public partial class SessionWindow : Window
     private static readonly System.Windows.Media.Brush BadBrush =
         new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0xC4, 0x2B, 0x2B));
 
+    private GridLength _previewWidth = new(320);
+
+    /// <summary>La vista previa solo se muestra cuando hay una evidencia seleccionada.</summary>
+    private void SetPreviewVisible(bool visible)
+    {
+        if (PreviewColumn is null) return;
+        if (visible)
+        {
+            if (PreviewColumn.Width.Value == 0) PreviewColumn.Width = _previewWidth;
+            PreviewColumn.MinWidth = 220;
+            PreviewPanel.Visibility = Visibility.Visible;
+            PreviewSplitter.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            if (PreviewColumn.Width.Value > 0) _previewWidth = PreviewColumn.Width; // recordar el ancho
+            PreviewColumn.MinWidth = 0;
+            PreviewColumn.Width = new GridLength(0);
+            PreviewPanel.Visibility = Visibility.Collapsed;
+            PreviewSplitter.Visibility = Visibility.Collapsed;
+        }
+    }
+
     private void UpdatePreview(EvidenceRow? row)
     {
+        SetPreviewVisible(row is not null);
+
         if (row is null)
         {
             PreviewImage.Source = null;
@@ -1247,6 +1510,8 @@ public partial class SessionWindow : Window
             MetaMulti.Visibility = Visibility.Collapsed;
             NoteBox.Text = string.Empty;
             NoteBox.IsEnabled = false;
+            TechNoteBox.Text = string.Empty;
+            TechNoteBox.IsEnabled = false;
             return;
         }
 
@@ -1280,6 +1545,8 @@ public partial class SessionWindow : Window
 
         NoteBox.IsEnabled = selCount == 1;
         NoteBox.Text = row.Note;
+        TechNoteBox.IsEnabled = selCount == 1;
+        TechNoteBox.Text = row.TechNote;
         PreviewImage.Source = LoadPreview(row.FilePath);
     }
 
@@ -1326,18 +1593,6 @@ public partial class SessionWindow : Window
         }
     }
 
-    /// <summary>Ítem del combo de CPM activo; Id null = sin CPM (evidencias generales).</summary>
-    private sealed record CpmItem(long? Id, string Name)
-    {
-        public override string ToString() => Name;
-    }
-
-    /// <summary>Ítem del combo de paso activo; Id null = sin paso.</summary>
-    private sealed record StepItem(long? Id, string Name)
-    {
-        public override string ToString() => Name;
-    }
-
     /// <summary>
     /// Pieza de presentación de una evidencia (tile de la galería). La
     /// miniatura y la verificación del archivo se cargan de forma perezosa:
@@ -1367,6 +1622,9 @@ public partial class SessionWindow : Window
         public string CpmLabel { get; }
         public long? StepId { get; }
 
+        /// <summary>Resultado de prueba del CPM (Pass/Fail/Blocked/Skipped/Sin evaluar), denormalizado.</summary>
+        public string CpmResult { get; private init; } = "Sin evaluar";
+
         /// <summary>Clave de agrupación de la galería (nombre del CPM o "Sin CPM").</summary>
         public string CpmHeader { get; }
 
@@ -1387,6 +1645,9 @@ public partial class SessionWindow : Window
             get => _note;
             set { _note = value; Raise(nameof(Note)); }
         }
+
+        /// <summary>Detalle técnico (locator/código) editable en la vista previa.</summary>
+        public string TechNote { get; set; } = string.Empty;
 
         public string RevisionLabel { get; private set; } = string.Empty;
         public string UsageLabel { get; private set; } = string.Empty;
@@ -1409,8 +1670,11 @@ public partial class SessionWindow : Window
         public EvidenceRow(
             Evidence e,
             IReadOnlyDictionary<long, string> cpmNames,
-            IReadOnlyDictionary<long, string> stepNames)
+            IReadOnlyDictionary<long, string> stepNames,
+            IReadOnlyDictionary<long, string> cpmResults)
         {
+            CpmResult = e.CpmId is long crid && cpmResults.TryGetValue(crid, out var res) ? res : "Sin evaluar";
+            TechNote = e.TechNote;
             Id = e.Id;
             CapturedAt = e.CapturedAt;
             CaptureKind = e.CaptureKind;
@@ -1440,13 +1704,14 @@ public partial class SessionWindow : Window
             // La integridad del archivo NO se calcula acá (queda "Pendiente").
         }
 
-        private EvidenceRow(long? cpmId, string cpmHeader, long? stepId, string stepHeader)
+        private EvidenceRow(long? cpmId, string cpmHeader, long? stepId, string stepHeader, string cpmResult)
         {
             IsPlaceholder = true;
             CpmId = cpmId;
             CpmHeader = cpmHeader;
             StepId = stepId;
             StepHeader = stepHeader;
+            CpmResult = cpmResult;
             FilePath = string.Empty;
             Sha256 = string.Empty;
             Sha256Short = string.Empty;
@@ -1459,8 +1724,8 @@ public partial class SessionWindow : Window
         }
 
         /// <summary>Crea un tile fantasma para un CPM/paso vacío (mantiene la sección visible).</summary>
-        public static EvidenceRow Placeholder(long? cpmId, string cpmHeader, long? stepId, string stepHeader) =>
-            new(cpmId, cpmHeader, stepId, stepHeader);
+        public static EvidenceRow Placeholder(long? cpmId, string cpmHeader, long? stepId, string stepHeader, string cpmResult) =>
+            new(cpmId, cpmHeader, stepId, stepHeader, cpmResult);
 
         public void SetRecordStatus(RecordIntegrityResult result)
         {

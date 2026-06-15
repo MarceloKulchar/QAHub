@@ -47,6 +47,14 @@ public sealed class DocxExporter : IExporter
         int excludedCount = evidence.Count(ev => ev.IsExcluded);
         if (excludedCount > 0)
             body.Append(TextParagraph($"Evidencias excluidas del reporte: {excludedCount}"));
+        // Resumen de resultados (ISTQB) de los CPM del reporte.
+        if (cpms.Count > 0)
+            body.Append(TextParagraph(
+                $"Resultado: {cpms.Count(c => c.Result == "pass")} Pass · " +
+                $"{cpms.Count(c => c.Result == "fail")} Fail · " +
+                $"{cpms.Count(c => c.Result == "blocked")} Blocked · " +
+                $"{cpms.Count(c => c.Result == "skipped")} Skipped · " +
+                $"{cpms.Count(c => c.Result is null or "pending" or "")} Pending"));
         foreach (var section in sections)
             body.Append(TextParagraph($"{section.Title}: {section.TotalItems} evidencia(s)"));
         body.Append(TextParagraph($"Generado: {DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss (zzz)}"));
@@ -58,6 +66,12 @@ public sealed class DocxExporter : IExporter
         {
             var section = sections[g];
             body.Append(Heading(section.Title, 28, bold: true));
+            if (section.Cpm is { } sc)
+            {
+                body.Append(TextParagraph($"Resultado: {EvidenceGrouping.ResultLabel(sc.Result)}", fontSizeHalfPoints: 22));
+                if (!string.IsNullOrWhiteSpace(sc.StoryRef))
+                    body.Append(TextParagraph($"HU / Ref.: {sc.StoryRef}", fontSizeHalfPoints: 20));
+            }
 
             if (section.TotalItems == 0)
                 body.Append(TextParagraph("(Sin evidencias incluidas en este CPM)"));
@@ -81,6 +95,8 @@ public sealed class DocxExporter : IExporter
 
                     if (!string.IsNullOrWhiteSpace(ev.Note))
                         body.Append(TextParagraph($"Descripción: {ev.Note}"));
+                    if (!string.IsNullOrWhiteSpace(ev.TechNote))
+                        body.Append(TextParagraph($"Detalle técnico: {ev.TechNote}", fontSizeHalfPoints: 18));
 
                     if (File.Exists(ev.FilePath))
                     {

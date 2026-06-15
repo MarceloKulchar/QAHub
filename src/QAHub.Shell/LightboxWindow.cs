@@ -9,17 +9,22 @@ namespace QAHub.Shell;
 
 /// <summary>
 /// Visor "lightbox" dentro de la app: muestra la evidencia a tamaño grande
-/// sobre un fondo oscuro. Clic o doble clic alterna entre ajustar a la ventana
-/// y verla al 100% (con scroll); Esc o clic derecho cierra. No sale a un visor
-/// externo, así la evidencia nunca deja el control de QA Hub.
+/// sobre un fondo oscuro. La rueda del mouse acerca/aleja; el clic alterna entre
+/// ajustar a la ventana y verla al 100% (con scroll); Esc o clic derecho cierra.
+/// No sale a un visor externo, así la evidencia nunca deja el control de QA Hub.
 /// </summary>
 public sealed class LightboxWindow : Window
 {
+    private const double MinZoom = 0.1;
+    private const double MaxZoom = 8.0;
+
     private readonly Image _image;
     private readonly ScrollViewer _scroll;
+    private readonly ScaleTransform _scale = new(1, 1);
     private readonly double _pixelWidth;
     private readonly double _pixelHeight;
-    private bool _actualSize;
+    private bool _fit = true;   // true = ajustar a la ventana
+    private double _zoom = 1.0;  // factor cuando NO está en modo ajustar
 
     public LightboxWindow(string imagePath)
     {
@@ -36,7 +41,8 @@ public sealed class LightboxWindow : Window
         {
             Source = bitmap,
             Stretch = Stretch.Uniform,
-            StretchDirection = StretchDirection.DownOnly
+            StretchDirection = StretchDirection.DownOnly,
+            LayoutTransform = _scale
         };
 
         _scroll = new ScrollViewer
@@ -49,7 +55,7 @@ public sealed class LightboxWindow : Window
 
         var hint = new TextBlock
         {
-            Text = "Clic = 100% / ajustar  ·  Esc = cerrar",
+            Text = "Rueda = zoom  ·  Clic = 100% / ajustar  ·  Esc = cerrar",
             Foreground = new SolidColorBrush(Color.FromArgb(0xB0, 0xFF, 0xFF, 0xFF)),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Bottom,
@@ -68,24 +74,48 @@ public sealed class LightboxWindow : Window
 
         _image.MouseLeftButtonUp += (_, _) => ToggleZoom();
         MouseRightButtonUp += (_, _) => Close();
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) Close();
+            else if (e.Key == Key.OemPlus || e.Key == Key.Add) Zoom(1.25);
+            else if (e.Key == Key.OemMinus || e.Key == Key.Subtract) Zoom(1 / 1.25);
+        };
+        // PreviewMouseWheel: nos adelantamos al scroll del ScrollViewer para usar la rueda como zoom.
+        _scroll.PreviewMouseWheel += (_, e) => { Zoom(e.Delta > 0 ? 1.15 : 1 / 1.15); e.Handled = true; };
+    }
+
+    /// <summary>Acerca/aleja respecto al tamaño real (100%). Sale del modo "ajustar".</summary>
+    private void Zoom(double factor)
+    {
+        if (_fit) _zoom = 1.0;          // partimos del 100% al salir de "ajustar"
+        _fit = false;
+        _zoom = Math.Clamp(_zoom * factor, MinZoom, MaxZoom);
+        ApplyZoom();
     }
 
     private void ToggleZoom()
     {
-        _actualSize = !_actualSize;
-        if (_actualSize)
-        {
-            // 100%: tamaño de píxel real, con scroll.
-            _image.Stretch = Stretch.None;
-            _image.Width = _pixelWidth;
-            _image.Height = _pixelHeight;
-        }
-        else
+        _fit = !_fit;
+        _zoom = 1.0;
+        ApplyZoom();
+    }
+
+    private void ApplyZoom()
+    {
+        if (_fit)
         {
             _image.Stretch = Stretch.Uniform;
             _image.Width = double.NaN;
             _image.Height = double.NaN;
+            _scale.ScaleX = _scale.ScaleY = 1.0;
+        }
+        else
+        {
+            // Tamaño de píxel real escalado por _zoom, con scroll.
+            _image.Stretch = Stretch.None;
+            _image.Width = _pixelWidth;
+            _image.Height = _pixelHeight;
+            _scale.ScaleX = _scale.ScaleY = _zoom;
         }
     }
 

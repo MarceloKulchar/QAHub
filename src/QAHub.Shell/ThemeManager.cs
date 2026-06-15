@@ -28,9 +28,14 @@ public static class ThemeManager
         Set("Theme.Text",       "#1E2127", "#E6E8EC");
         Set("Theme.TextMuted",  "#8A93A0", "#9AA3AF");
         Set("Theme.Accent",     "#2D6CDF", "#3B7BEF");
+        Set("Theme.AccentHover", "#3C79E8", "#4E8AF5"); // accent un poco más claro al pasar el mouse
         Set("Theme.AccentText", "#FFFFFF", "#FFFFFF");
         Set("Theme.AccentBorder", "#1F55B8", "#2A5FC4");
         Set("Theme.Selection",  "#EAF1FE", "#34405C");
+        // Superposiciones translúcidas para hover/pressed: NO pisan el color base
+        // del control (sirven igual para botones de color), y se adaptan al tema.
+        Set("Theme.Hover",      "#14000000", "#1FFFFFFF");
+        Set("Theme.Pressed",    "#28000000", "#33FFFFFF");
     }
 
     /// <summary>Pincel temático actual (o un fallback) para ventanas creadas por código.</summary>

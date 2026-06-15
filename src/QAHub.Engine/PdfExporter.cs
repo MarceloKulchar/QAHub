@@ -53,6 +53,11 @@ public sealed class PdfExporter : IExporter
         if (excludedCount > 0)
             cover.Add(new($"Evidencias excluidas del reporte: {excludedCount}", false, 11));
         cover.Add(new(string.Empty, false, 10));
+        if (cpms.Count > 0)
+            cover.Add(new(
+                $"Resultado: {cpms.Count(c => c.Result == "pass")} Pass · {cpms.Count(c => c.Result == "fail")} Fail · " +
+                $"{cpms.Count(c => c.Result == "blocked")} Blocked · {cpms.Count(c => c.Result == "skipped")} Skipped · " +
+                $"{cpms.Count(c => c.Result is null or "pending" or "")} Pending", false, 11));
         foreach (var section in sections)
             cover.Add(new($"{section.Title}: {section.TotalItems} evidencia(s)", false, 11));
         cover.Add(new(string.Empty, false, 10));
@@ -63,11 +68,16 @@ public sealed class PdfExporter : IExporter
         int index = 1;
         foreach (var section in sections)
         {
+            string sectionHead = section.Cpm is { } sc
+                ? $"{section.Title}  [{EvidenceGrouping.ResultLabel(sc.Result)}]" +
+                  (string.IsNullOrWhiteSpace(sc.StoryRef) ? "" : $"  ·  HU: {sc.StoryRef}")
+                : section.Title;
+
             if (section.TotalItems == 0)
             {
                 pdf.AddPage(new List<PdfTextLine>
                 {
-                    new(section.Title, true, 14),
+                    new(sectionHead, true, 14),
                     new("(Sin evidencias incluidas en este CPM)", false, 11)
                 }, imagePath: null);
                 continue;
@@ -79,7 +89,7 @@ public sealed class PdfExporter : IExporter
                 {
                     var lines = new List<PdfTextLine>
                     {
-                        new(section.Title, true, 13)
+                        new(sectionHead, true, 13)
                     };
                     if (step.Title is not null)
                         lines.Add(new(step.Title, true, 11));
@@ -93,6 +103,8 @@ public sealed class PdfExporter : IExporter
                     lines.Add(new($"SHA-256: {ev.Sha256}", false, 8));
                     if (!string.IsNullOrWhiteSpace(ev.Note))
                         lines.AddRange(Wrap($"Descripción: {ev.Note}", 9));
+                    if (!string.IsNullOrWhiteSpace(ev.TechNote))
+                        lines.AddRange(Wrap($"Detalle técnico: {ev.TechNote}", 8));
 
                     if (!File.Exists(ev.FilePath))
                         lines.Add(new($"[Archivo no encontrado: {ev.FilePath}]", false, 9));

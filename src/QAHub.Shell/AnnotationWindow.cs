@@ -17,12 +17,17 @@ namespace QAHub.Shell;
 /// </summary>
 public sealed class AnnotationWindow : Window
 {
-    private enum Tool { Arrow, Rectangle, Ellipse, Text }
+    private enum Tool { Arrow, Rectangle, Ellipse, Text, Redact }
+
+    private const double MinZoom = 0.2;
+    private const double MaxZoom = 6.0;
 
     private readonly Canvas _canvas;
+    private readonly ScaleTransform _zoom = new(1, 1);
     private readonly int _pixelWidth;
     private readonly int _pixelHeight;
     private readonly Stack<UIElement> _undo = new();
+    private TextBlock? _zoomLabel;
 
     private Tool _tool = Tool.Arrow;
     private Brush _color = new SolidColorBrush(Color.FromRgb(0xE5, 0x39, 0x35));
@@ -62,7 +67,11 @@ public sealed class AnnotationWindow : Window
             Width = _pixelWidth,
             Height = _pixelHeight,
             Cursor = Cursors.Cross,
-            Background = Brushes.Transparent
+            Background = Brushes.Transparent,
+            // El zoom es LayoutTransform: agranda el lienzo visualmente, pero
+            // GetPosition(_canvas) sigue devolviendo coordenadas en píxeles reales,
+            // así el render final y las anotaciones quedan siempre alineados.
+            LayoutTransform = _zoom
         };
         _canvas.Children.Add(new Image
         {
@@ -104,6 +113,13 @@ public sealed class AnnotationWindow : Window
             Padding = new Thickness(10),
             Content = canvasHost
         };
+        // Ctrl+rueda = zoom (la rueda sola sigue haciendo scroll para imágenes altas).
+        scroll.PreviewMouseWheel += (_, e) =>
+        {
+            if (Keyboard.Modifiers != ModifierKeys.Control) return;
+            ApplyZoom(e.Delta > 0 ? 1.15 : 1 / 1.15);
+            e.Handled = true;
+        };
         Grid.SetRow(scroll, 1);
         root.Children.Add(scroll);
 
@@ -131,6 +147,9 @@ public sealed class AnnotationWindow : Window
         bar.Children.Add(ToolRadio("Rectángulo", Tool.Rectangle));
         bar.Children.Add(ToolRadio("Elipse", Tool.Ellipse));
         bar.Children.Add(ToolRadio("Texto", Tool.Text));
+        var redact = ToolRadio("Censurar", Tool.Redact);
+        redact.ToolTip = "Tapa datos sensibles con una caja negra opaca (irreversible). Queda en la evidencia antes del hash.";
+        bar.Children.Add(redact);
 
         bar.Children.Add(new TextBlock
         {
@@ -155,6 +174,27 @@ public sealed class AnnotationWindow : Window
                 _canvas.Children.Remove(_undo.Pop());
         };
         bar.Children.Add(undo);
+
+        // Zoom: − / % / +  (Ctrl+rueda también funciona sobre el lienzo).
+        var zoomOut = new Button { Content = "−", Width = 28, Padding = new Thickness(0, 4, 0, 4), Margin = new Thickness(14, 0, 0, 0), ToolTip = "Alejar (Ctrl+rueda)" };
+        zoomOut.Click += (_, _) => ApplyZoom(1 / 1.15);
+        bar.Children.Add(zoomOut);
+
+        _zoomLabel = new TextBlock
+        {
+            Text = "100%",
+            VerticalAlignment = VerticalAlignment.Center,
+            TextAlignment = TextAlignment.Center,
+            Width = 46,
+            Cursor = Cursors.Hand,
+            ToolTip = "Clic para restablecer a 100%"
+        };
+        _zoomLabel.MouseLeftButtonUp += (_, _) => SetZoom(1.0);
+        bar.Children.Add(_zoomLabel);
+
+        var zoomIn = new Button { Content = "+", Width = 28, Padding = new Thickness(0, 4, 0, 4), ToolTip = "Acercar (Ctrl+rueda)" };
+        zoomIn.Click += (_, _) => ApplyZoom(1.15);
+        bar.Children.Add(zoomIn);
 
         return new Border
         {
@@ -199,6 +239,17 @@ public sealed class AnnotationWindow : Window
             BorderThickness = new Thickness(0, 1, 0, 0),
             Child = panel
         };
+    }
+
+    /// <summary>Multiplica el zoom actual (rueda/botones), con tope min/máx.</summary>
+    private void ApplyZoom(double factor) => SetZoom(_zoom.ScaleX * factor);
+
+    /// <summary>Fija el zoom absoluto y refresca la etiqueta de porcentaje.</summary>
+    private void SetZoom(double value)
+    {
+        value = Math.Clamp(value, MinZoom, MaxZoom);
+        _zoom.ScaleX = _zoom.ScaleY = value;
+        if (_zoomLabel is not null) _zoomLabel.Text = $"{value * 100:0}%";
     }
 
     private RadioButton ToolRadio(string label, Tool tool, bool isChecked = false)
@@ -347,6 +398,13 @@ public sealed class AnnotationWindow : Window
             Stroke = _color,
             StrokeThickness = _thickness
         },
+        // Censura: caja negra OPACA que tapa los datos (irreversible, a prueba de auditoría).
+        Tool.Redact => new System.Windows.Shapes.Rectangle
+        {
+            Fill = Brushes.Black,
+            Stroke = Brushes.Black,
+            StrokeThickness = 1
+        },
         Tool.Ellipse => new Ellipse
         {
             Stroke = _color,
@@ -410,11 +468,18 @@ public sealed class AnnotationWindow : Window
 
     private void Save()
     {
+        // El render se hace SIEMPRE a 1:1 (píxeles reales), sin el zoom de pantalla:
+        // reseteamos el LayoutTransform, renderizamos y lo restauramos.
+        double shownZoom = _zoom.ScaleX;
+        _zoom.ScaleX = _zoom.ScaleY = 1.0;
+
         var bitmap = new RenderTargetBitmap(_pixelWidth, _pixelHeight, 96, 96, PixelFormats.Pbgra32);
         _canvas.Measure(new Size(_pixelWidth, _pixelHeight));
         _canvas.Arrange(new Rect(0, 0, _pixelWidth, _pixelHeight));
         _canvas.UpdateLayout();
         bitmap.Render(_canvas);
+
+        _zoom.ScaleX = _zoom.ScaleY = shownZoom; // restaura la vista por si el usuario sigue editando
 
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));

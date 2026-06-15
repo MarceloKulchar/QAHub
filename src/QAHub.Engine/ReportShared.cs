@@ -8,8 +8,8 @@ namespace QAHub.Engine;
 /// <summary>Sub-sección de un paso dentro de un CPM (Title null = evidencias sin paso).</summary>
 internal sealed record StepSection(string? Title, IReadOnlyList<Evidence> Items);
 
-/// <summary>Sección de un CPM, con sus pasos.</summary>
-internal sealed record CpmSection(string Title, IReadOnlyList<StepSection> Steps)
+/// <summary>Sección de un CPM, con sus pasos. <c>Cpm</c> es null para la sección general.</summary>
+internal sealed record CpmSection(string Title, IReadOnlyList<StepSection> Steps, Cpm? Cpm)
 {
     public int TotalItems => Steps.Sum(s => s.Items.Count);
 }
@@ -34,17 +34,27 @@ internal static class EvidenceGrouping
         foreach (var cpm in cpms)
         {
             var inCpm = includedEvidence.Where(ev => ev.CpmId == cpm.Id).ToList();
-            sections.Add(new CpmSection($"CPM: {cpm.Name}", BuildSteps(cpm.Id, steps, inCpm)));
+            sections.Add(new CpmSection($"CPM: {cpm.Name}", BuildSteps(cpm.Id, steps, inCpm), cpm));
         }
 
         var general = includedEvidence
             .Where(ev => ev.CpmId is null || cpms.All(c => c.Id != ev.CpmId))
             .ToList();
         if (general.Count > 0 || cpms.Count == 0)
-            sections.Add(new CpmSection(GeneralTitle, new[] { new StepSection(null, general) }));
+            sections.Add(new CpmSection(GeneralTitle, new[] { new StepSection(null, general) }, null));
 
         return sections;
     }
+
+    /// <summary>Etiqueta de resultado de prueba legible (ISTQB) a partir del valor guardado.</summary>
+    public static string ResultLabel(string? result) => result switch
+    {
+        "pass" => "Pass",
+        "fail" => "Fail",
+        "blocked" => "Blocked",
+        "skipped" => "Skipped",
+        _ => "Pending"
+    };
 
     private static IReadOnlyList<StepSection> BuildSteps(
         long cpmId, IReadOnlyList<Step> steps, IReadOnlyList<Evidence> cpmEvidence)
@@ -90,7 +100,7 @@ internal static class EvidenceManifestWriter
 
         var manifest = new
         {
-            schema = "QAHub.EvidenceManifest.v5",
+            schema = "QAHub.EvidenceManifest.v6",
             generated_at = DateTimeOffset.Now,
             report_file = Path.GetFileName(reportPath),
             total_evidence = allEvidence.Count,
@@ -111,8 +121,18 @@ internal static class EvidenceManifestWriter
                 c.Id,
                 c.Name,
                 c.CreatedAt,
+                story_ref = c.StoryRef,
+                result = EvidenceGrouping.ResultLabel(c.Result),
                 evidence_count = allEvidence.Count(ev => ev.CpmId == c.Id)
             }),
+            result_summary = new
+            {
+                pass = cpms.Count(c => c.Result == "pass"),
+                fail = cpms.Count(c => c.Result == "fail"),
+                blocked = cpms.Count(c => c.Result == "blocked"),
+                skipped = cpms.Count(c => c.Result == "skipped"),
+                pending = cpms.Count(c => c.Result is null or "pending" or "")
+            },
             steps = steps.Select(s => new
             {
                 s.Id,
@@ -142,6 +162,7 @@ internal static class EvidenceManifestWriter
                     ev.SourceEvidenceId,
                     ev.RevisionKind,
                     ev.Note,
+                    tech_note = ev.TechNote,
                     region = ev.RegionX is null ? null : new
                     {
                         x = ev.RegionX,
