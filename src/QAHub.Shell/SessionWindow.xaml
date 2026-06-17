@@ -632,11 +632,17 @@
 
                             <!-- Tile fantasma: paso/CPM vacío (destino de arrastre) -->
                             <Border x:Name="EmptyTile" Height="120" Visibility="Collapsed"
-                                    Background="Transparent" BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1">
-                                <TextBlock Text="(vacío — capturá o arrastrá una evidencia aquí)"
-                                           Foreground="{DynamicResource Theme.TextMuted}" FontSize="10" FontStyle="Italic"
-                                           TextWrapping="Wrap" TextAlignment="Center"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8"/>
+                                    Background="{DynamicResource Theme.PreviewBg}" BorderBrush="{DynamicResource Theme.Border}"
+                                    BorderThickness="1" CornerRadius="6">
+                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Margin="8">
+                                    <TextBlock Text="&#x1F4F7;" FontFamily="Segoe UI Emoji" FontSize="22" Opacity="0.45"
+                                               HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                                    <TextBlock Text="Paso vacío" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Theme.TextMuted}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="Capturá o arrastrá una evidencia aquí"
+                                               Foreground="{DynamicResource Theme.TextMuted}" FontSize="10"
+                                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="132" Margin="0,2,0,0"/>
+                                </StackPanel>
                             </Border>
                         </Grid>
                         <DataTemplate.Triggers>
