@@ -238,91 +238,6 @@ public partial class SessionWindow : Window
         }
     }
 
-    /// <summary>Nombre del grupo (tarjeta) cuyo botón o menú disparó la acción.</summary>
-    private static string? HeaderGroupName(object sender) =>
-        sender is FrameworkElement { DataContext: CollectionViewGroup g } ? g.Name as string : null;
-
-    /// <summary>CPM de la tarjeta cuyo menú disparó la acción (o null si es la sección general).</summary>
-    private Cpm? CpmFromHeaderMenu(object sender)
-    {
-        if (HeaderGroupName(sender) is string name && name.StartsWith("CPM: ", StringComparison.Ordinal))
-            return _cpms.FirstOrDefault(c => c.Name == name["CPM: ".Length..]);
-        return null;
-    }
-
-    private void AddStepFromHeader_Click(object sender, RoutedEventArgs e)
-    {
-        if (CpmFromHeaderMenu(sender) is not { } cpm)
-        {
-            MessageBox.Show(this, "Los pasos viven dentro de un CPM. Primero convertí esta sección en un CPM (Renombrar…).",
-                "QA Hub", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        var prompt = new PromptWindow("QA Hub — Nuevo paso",
-            $"Nombre del paso para el CPM \"{cpm.Name}\":") { Owner = this };
-        if (prompt.ShowDialog() != true) return;
-
-        var step = _store.CreateStep(cpm.Id, prompt.Value);
-        // Crear el paso activa su CPM y lo deja como paso activo.
-        _store.SetActiveCpm(_session.Id, cpm.Id);
-        _store.SetActiveStep(_session.Id, step.Id);
-        _session.ActiveCpmId = cpm.Id;
-        _session.ActiveStepId = step.Id;
-        LoadCpms();
-        RefreshGrid();
-        Log.Info($"Created step #{step.Id} in CPM #{cpm.Id} from card menu.");
-    }
-
-    /// <summary>Activa el CPM de la tarjeta y dispara una captura de región hacia él.</summary>
-    private void AddCaptureFromHeader_Click(object sender, RoutedEventArgs e)
-    {
-        long? cpmId = CpmFromHeaderMenu(sender)?.Id;
-        _store.SetActiveCpm(_session.Id, cpmId);
-        _session.ActiveCpmId = cpmId;
-        _session.ActiveStepId = null;
-        LoadCpms();
-        CaptureRegionButton_Click(sender, e); // captura región en el CPM ya activo
-    }
-
-    private void OpenFolderFromHeader_Click(object sender, RoutedEventArgs e) => OpenSessionFolder();
-
-    private void ActivateCpmFromHeader_Click(object sender, RoutedEventArgs e)
-    {
-        // La sección general también se puede "activar" (capturar sin CPM).
-        long? cpmId = CpmFromHeaderMenu(sender)?.Id;
-        _store.SetActiveCpm(_session.Id, cpmId);
-        _session.ActiveCpmId = cpmId;
-        _session.ActiveStepId = null;
-        LoadCpms();
-        Log.Info($"Activated {(cpmId is null ? "general (no CPM)" : $"CPM #{cpmId}")} from card menu.");
-    }
-
-    private void RenameCpmFromHeader_Click(object sender, RoutedEventArgs e)
-    {
-        if (CpmFromHeaderMenu(sender) is { } cpm)
-        {
-            var prompt = new PromptWindow("QA Hub — Renombrar CPM", "Nuevo nombre del CPM:", cpm.Name) { Owner = this };
-            if (prompt.ShowDialog() != true) return;
-            _store.RenameCpm(cpm.Id, prompt.Value);
-            Log.Info($"Renamed CPM #{cpm.Id} to '{prompt.Value}'.");
-            LoadCpms();
-            RefreshGrid();
-            return;
-        }
-
-        // Sección general: renombrarla = crear un CPM y mover ahí las evidencias generales.
-        if (HeaderGroupName(sender) is not string name || !name.StartsWith("Sin CPM", StringComparison.Ordinal))
-            return;
-
-        var ask = new PromptWindow("QA Hub — Convertir en CPM",
-            "Nombre del nuevo CPM (se moverán ahí las evidencias generales):") { Owner = this };
-        if (ask.ShowDialog() != true) return;
-
-        ConvertGeneralToCpm(ask.Value);
-        LoadCpms();
-        RefreshGrid();
-    }
-
     /// <summary>
     /// Convierte la sección "Sin CPM" en un caso real: crea el CPM y mueve ahí todas
     /// las evidencias generales (sin CPM o con un CPM ya inexistente). La asignación de
@@ -338,31 +253,6 @@ public partial class SessionWindow : Window
         _session.ActiveStepId = null;
         Log.Info($"Converted general section into CPM #{newCpm.Id} ('{name}').");
         return newCpm;
-    }
-
-    /// <summary>Setea el resultado de prueba (Pass/Fail/Blocked/Skipped) del CPM de la tarjeta.</summary>
-    private void SetResultFromHeader_Click(object sender, RoutedEventArgs e)
-    {
-        if (CpmFromHeaderMenu(sender) is not { } cpm) return;
-        if ((sender as MenuItem)?.Tag is not string result) return;
-
-        _store.SetCpmResult(cpm.Id, result);
-        Log.Info($"Set CPM #{cpm.Id} result = {result}.");
-        LoadCpms();
-        RefreshGrid();
-    }
-
-    private void SetStoryRefFromHeader_Click(object sender, RoutedEventArgs e)
-    {
-        if (CpmFromHeaderMenu(sender) is not { } cpm) return;
-        var prompt = new PromptWindow("QA Hub — HU / Referencia del caso",
-            "Historia de usuario o requerimiento vinculado a este CPM:", cpm.StoryRef) { Owner = this };
-        if (prompt.ShowDialog() != true) return;
-
-        _store.SetCpmStoryRef(cpm.Id, prompt.Value);
-        Log.Info($"Set CPM #{cpm.Id} story ref = '{prompt.Value}'.");
-        LoadCpms();
-        RefreshGrid();
     }
 
     private void RenameStepFromHeader_Click(object sender, RoutedEventArgs e)
