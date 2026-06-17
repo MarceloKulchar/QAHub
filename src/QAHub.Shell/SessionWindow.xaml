@@ -248,6 +248,7 @@
                 </Grid>
                 <TreeView x:Name="CaseTree" Background="{DynamicResource Theme.Surface}"
                           BorderBrush="{DynamicResource Theme.Border}" BorderThickness="1,0,1,1"
+                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                           SelectedItemChanged="CaseTree_SelectedItemChanged"
                           MouseDoubleClick="CaseTree_MouseDoubleClick"
                           PreviewMouseRightButtonDown="CaseTree_PreviewMouseRightButtonDown">
@@ -275,6 +276,9 @@
                     <TreeView.ItemContainerStyle>
                         <Style TargetType="TreeViewItem" BasedOn="{StaticResource {x:Type TreeViewItem}}">
                             <Setter Property="IsExpanded" Value="{Binding IsExpanded, Mode=TwoWay}"/>
+                            <!-- El header del nodo se estira al ancho disponible para que el nombre
+                                 use elipsis y el badge/conteo no se empujen fuera de la vista. -->
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                         </Style>
                     </TreeView.ItemContainerStyle>
                     <TreeView.Resources>
@@ -282,6 +286,7 @@
                         <Style x:Key="NavNameText" TargetType="TextBlock">
                             <Setter Property="Foreground" Value="{DynamicResource Theme.Text}"/>
                             <Setter Property="VerticalAlignment" Value="Center"/>
+                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsEditing}" Value="True">
                                     <Setter Property="Visibility" Value="Collapsed"/>
@@ -304,28 +309,38 @@
                         </Style>
 
                         <HierarchicalDataTemplate DataType="{x:Type local:CaseNode}" ItemsSource="{Binding Steps}">
-                            <StackPanel Orientation="Horizontal">
-                                <Grid VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Name}" Style="{StaticResource NavNameText}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" Style="{StaticResource NavNameText}" ToolTip="{Binding Name}"/>
                                     <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" Style="{StaticResource NavNameEdit}"
                                              LostFocus="NodeEdit_Commit" KeyDown="NodeEdit_Key" IsVisibleChanged="NodeEdit_VisibleChanged"/>
                                 </Grid>
-                                <Border Style="{StaticResource NavResultBadge}">
+                                <Border Grid.Column="1" Style="{StaticResource NavResultBadge}">
                                     <TextBlock Text="{Binding Result}" Style="{StaticResource BadgeText}"/>
                                 </Border>
-                                <TextBlock Text="{Binding Count, StringFormat=' · {0}'}" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="2" Text="{Binding Count, StringFormat=' · {0}'}" VerticalAlignment="Center"
                                            Foreground="{DynamicResource Theme.TextMuted}" FontSize="11" Margin="4,0,0,0"/>
-                            </StackPanel>
+                            </Grid>
                         </HierarchicalDataTemplate>
                         <DataTemplate DataType="{x:Type local:StepNode}">
-                            <StackPanel Orientation="Horizontal">
-                                <Grid VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Name}" Style="{StaticResource NavNameText}"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" Style="{StaticResource NavNameText}" ToolTip="{Binding Name}"/>
                                     <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" Style="{StaticResource NavNameEdit}"
                                              LostFocus="NodeEdit_Commit" KeyDown="NodeEdit_Key" IsVisibleChanged="NodeEdit_VisibleChanged"/>
                                 </Grid>
                                 <!-- Badge de resultado del paso (oculto si está sin evaluar) -->
-                                <Border>
+                                <Border Grid.Column="1">
                                     <Border.Style>
                                         <Style TargetType="Border" BasedOn="{StaticResource NavResultBadge}">
                                             <Style.Triggers>
@@ -338,7 +353,7 @@
                                     <TextBlock Text="{Binding Result}" Style="{StaticResource BadgeText}"/>
                                 </Border>
                                 <!-- El conteo se oculta en el nodo sintético "➕ Agregar paso" -->
-                                <TextBlock Text="{Binding Count, StringFormat=' · {0}'}" VerticalAlignment="Center"
+                                <TextBlock Grid.Column="2" Text="{Binding Count, StringFormat=' · {0}'}" VerticalAlignment="Center"
                                            FontSize="11" Margin="4,0,0,0">
                                     <TextBlock.Style>
                                         <Style TargetType="TextBlock">
@@ -351,7 +366,7 @@
                                         </Style>
                                     </TextBlock.Style>
                                 </TextBlock>
-                            </StackPanel>
+                            </Grid>
                         </DataTemplate>
                     </TreeView.Resources>
                 </TreeView>
@@ -719,7 +734,7 @@
                                 <TextBlock Grid.Row="2" Grid.Column="1" x:Name="MetaTipo"/>
                                 <TextBlock Grid.Row="3" Grid.Column="0" Text="Uso / Rev." Foreground="{DynamicResource Theme.TextMuted}"/>
                                 <TextBlock Grid.Row="3" Grid.Column="1" x:Name="MetaUsoRev"/>
-                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Archivo" Foreground="{DynamicResource Theme.TextMuted}"/>
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="Integridad" Foreground="{DynamicResource Theme.TextMuted}"/>
                                 <TextBlock Grid.Row="4" Grid.Column="1" x:Name="MetaFileStatus" FontWeight="SemiBold"/>
                                 <TextBlock Grid.Row="5" Grid.Column="0" Text="Registro" Foreground="{DynamicResource Theme.TextMuted}"/>
                                 <TextBlock Grid.Row="5" Grid.Column="1" x:Name="MetaRecordStatus" FontWeight="SemiBold"/>
