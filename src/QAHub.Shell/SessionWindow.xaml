@@ -625,17 +625,19 @@
                                             <TextBlock Text="{Binding RecordLabel}" Style="{StaticResource BadgeText}"/>
                                         </Border>
                                     </StackPanel>
-                                    <!-- Acciones rápidas que aparecen al pasar el cursor -->
+                                    <!-- Acciones rápidas que aparecen al pasar el cursor (íconos MDL2) -->
                                     <Border x:Name="HoverActions" Visibility="Collapsed"
                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="3"
                                             Background="#CC202830" CornerRadius="4" Padding="2">
                                         <StackPanel Orientation="Horizontal">
-                                            <Button Content="✎" ToolTip="Anotar" Width="26" Height="22" Margin="0,0,2,0"
-                                                    Foreground="White" Background="Transparent" BorderThickness="0"
-                                                    Click="TileAnnotate_Click"/>
-                                            <Button Content="⎘" ToolTip="Copiar imagen" Width="26" Height="22"
-                                                    Foreground="White" Background="Transparent" BorderThickness="0"
-                                                    Click="TileCopy_Click"/>
+                                            <Button ToolTip="Anotar" Width="28" Height="24" Padding="0" Margin="0,0,2,0"
+                                                    Background="Transparent" BorderThickness="0" Click="TileAnnotate_Click">
+                                                <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="White"/>
+                                            </Button>
+                                            <Button ToolTip="Copiar imagen" Width="28" Height="24" Padding="0"
+                                                    Background="Transparent" BorderThickness="0" Click="TileCopy_Click">
+                                                <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" FontSize="13" Foreground="White"/>
+                                            </Button>
                                         </StackPanel>
                                     </Border>
                                 </Grid>

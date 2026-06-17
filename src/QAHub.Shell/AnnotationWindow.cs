@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 
 namespace QAHub.Shell;
 
@@ -232,12 +233,28 @@ public sealed class AnnotationWindow : Window
         panel.Children.Add(save);
         panel.Children.Add(cancel);
 
+        // Copiar imagen al portapapeles (no cierra el editor) — a la izquierda.
+        var copy = new Button
+        {
+            Content = "Copiar imagen",
+            Padding = new Thickness(16, 6, 16, 6),
+            ToolTip = "Copia la imagen con las anotaciones actuales al portapapeles"
+        };
+        copy.Click += (_, _) => CopyToClipboard(copy);
+
+        var bar = new DockPanel { LastChildFill = false, Margin = new Thickness(12, 8, 12, 12) };
+        DockPanel.SetDock(copy, Dock.Left);
+        DockPanel.SetDock(panel, Dock.Right);
+        panel.Margin = new Thickness(0); // el margen ya lo pone el DockPanel
+        bar.Children.Add(copy);
+        bar.Children.Add(panel);
+
         return new Border
         {
             Background = ThemeManager.Get("Theme.Surface"),
             BorderBrush = ThemeManager.Get("Theme.Border"),
             BorderThickness = new Thickness(0, 1, 0, 0),
-            Child = panel
+            Child = bar
         };
     }
 
@@ -468,8 +485,21 @@ public sealed class AnnotationWindow : Window
 
     private void Save()
     {
-        // El render se hace SIEMPRE a 1:1 (píxeles reales), sin el zoom de pantalla:
-        // reseteamos el LayoutTransform, renderizamos y lo restauramos.
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(RenderCanvas()));
+        using var ms = new MemoryStream();
+        encoder.Save(ms);
+        ResultPng = ms.ToArray();
+        DialogResult = true;
+    }
+
+    /// <summary>
+    /// Renderiza el lienzo (imagen + anotaciones) a 1:1 (píxeles reales), sin el zoom
+    /// de pantalla: resetea el LayoutTransform, renderiza y lo restaura. Reutilizado
+    /// por Guardar y por Copiar imagen.
+    /// </summary>
+    private RenderTargetBitmap RenderCanvas()
+    {
         double shownZoom = _zoom.ScaleX;
         _zoom.ScaleX = _zoom.ScaleY = 1.0;
 
@@ -480,13 +510,29 @@ public sealed class AnnotationWindow : Window
         bitmap.Render(_canvas);
 
         _zoom.ScaleX = _zoom.ScaleY = shownZoom; // restaura la vista por si el usuario sigue editando
+        bitmap.Freeze();
+        return bitmap;
+    }
 
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var ms = new MemoryStream();
-        encoder.Save(ms);
-        ResultPng = ms.ToArray();
-        DialogResult = true;
+    /// <summary>Copia la imagen con las anotaciones actuales al portapapeles (sin cerrar el editor).</summary>
+    private void CopyToClipboard(Button source)
+    {
+        try
+        {
+            Clipboard.SetImage(RenderCanvas());
+
+            // Feedback breve en el propio botón (sin diálogos molestos).
+            object original = source.Content;
+            source.Content = "✓ Copiada";
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
+            timer.Tick += (_, _) => { source.Content = original; timer.Stop(); };
+            timer.Start();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "No se pudo copiar la imagen al portapapeles.\n" + ex.Message,
+                "QA Hub", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private static BitmapImage LoadBitmap(string path)
