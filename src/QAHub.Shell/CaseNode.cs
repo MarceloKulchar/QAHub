@@ -57,6 +57,8 @@ public sealed class StepNode : NavNode
     public long? CpmId { get; init; }
     public long? StepId { get; init; }
     public int Count { get; init; }
+    /// <summary>Resultado de ejecución del paso (Pass/Fail/Blocked/Skipped/"" si sin evaluar o nodo +paso).</summary>
+    public string Result { get; init; } = string.Empty;
     /// <summary>Nodo sintético "➕ Agregar paso" al final del caso (no es un paso real).</summary>
     public bool IsAddStep { get; init; }
     public override bool CanRename => StepId is not null && !IsAddStep;

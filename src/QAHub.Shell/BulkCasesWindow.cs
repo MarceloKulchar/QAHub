@@ -14,6 +14,7 @@ public sealed class BulkCasesWindow : Window
 {
     private readonly TextBox _input;
     private readonly TextBlock _preview;
+    private readonly string _almToolsDir;
 
     // Importación de ALM: conserva la metadata (referencia por caso) mientras el
     // texto no se edite. Si el usuario cambia el texto, se vuelve al parseo simple.
@@ -23,8 +24,9 @@ public sealed class BulkCasesWindow : Window
     /// <summary>Casos interpretados (vacío si se canceló).</summary>
     public IReadOnlyList<BulkCase> Cases { get; private set; } = Array.Empty<BulkCase>();
 
-    public BulkCasesWindow()
+    public BulkCasesWindow(string almToolsDir = "")
     {
+        _almToolsDir = almToolsDir;
         Title = "QA Hub — Crear casos en lote";
         Width = 520;
         Height = 460;
@@ -92,17 +94,26 @@ public sealed class BulkCasesWindow : Window
         bottom.Children.Add(buttons);
         root.Children.Add(bottom);
 
-        // Importar desde un export de ALM (Excel): llena el cuadro con los casos/pasos.
-        var importBtn = new Button
+        // Importadores (Excel de diseño o directo de ALM por Test ID): llenan el cuadro.
+        var importRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        var importExcel = new Button
         {
             Content = "📄  Importar de Excel (ALM)…",
-            HorizontalAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(12, 5, 12, 5),
-            Margin = new Thickness(0, 0, 0, 8)
+            Margin = new Thickness(0, 0, 8, 0)
         };
-        importBtn.Click += (_, _) => ImportFromExcel(ok);
-        DockPanel.SetDock(importBtn, Dock.Top);
-        root.Children.Add(importBtn);
+        importExcel.Click += (_, _) => ImportFromExcel(ok);
+        var importAlm = new Button
+        {
+            Content = "🔌  Importar de ALM (Test ID)…",
+            Padding = new Thickness(12, 5, 12, 5),
+            ToolTip = "Lee los casos directo de ALM por Test ID (usa las utilidades fetch_test)"
+        };
+        importAlm.Click += (_, _) => ImportFromAlm(ok);
+        importRow.Children.Add(importExcel);
+        importRow.Children.Add(importAlm);
+        DockPanel.SetDock(importRow, Dock.Top);
+        root.Children.Add(importRow);
 
         _input.TextChanged += (_, _) =>
         {
@@ -142,25 +153,64 @@ public sealed class BulkCasesWindow : Window
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
-
-            var sb = new StringBuilder();
-            foreach (var c in cases)
-            {
-                sb.AppendLine(c.Name);
-                foreach (var step in c.Steps) sb.Append('\t').AppendLine(step);
-            }
-            string text = sb.ToString().TrimEnd();
-
-            // Conservamos los casos CON su referencia de ALM; el cuadro es solo para revisar.
-            _almImport = cases.Select(c => new BulkCase(c.Name, c.Steps, c.Reference)).ToList();
-            _almImportText = text;
-            _input.Text = text; // dispara TextChanged: como text == _almImportText, no se descarta
-            UpdatePreview(ok);
+            ApplyImported(cases, ok);
         }
         catch (Exception ex)
         {
             MessageBox.Show(this, $"No se pudo leer el Excel:\n{ex.Message}", "QA Hub",
                 MessageBoxButton.OK, MessageBoxImage.Error);
         }
+    }
+
+    /// <summary>Lee casos de ALM directo por Test ID (corre fetch_test) y los vuelca al cuadro.</summary>
+    private void ImportFromAlm(Button ok)
+    {
+        var prompt = new PromptWindow("QA Hub — Importar de ALM",
+            "Test IDs de ALM (separados por coma, espacio o salto de línea):") { Owner = this };
+        if (prompt.ShowDialog() != true) return;
+
+        var ids = prompt.Value
+            .Split(new[] { ',', ' ', '\n', '\r', '\t', ';' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct()
+            .ToList();
+        if (ids.Count == 0) return;
+
+        var client = new AlmClient(_almToolsDir);
+        var cases = new List<ImportedCase>();
+        var errors = new List<string>();
+        foreach (var id in ids)
+        {
+            try { cases.Add(client.ImportTest(id)); }
+            catch (Exception ex) { errors.Add($"#{id}: {ex.Message}"); }
+        }
+
+        if (cases.Count > 0) ApplyImported(cases, ok);
+
+        if (errors.Count > 0)
+            MessageBox.Show(this, "Algunos Test IDs no se pudieron leer:\n\n" + string.Join("\n", errors),
+                "QA Hub", MessageBoxButton.OK, MessageBoxImage.Warning);
+        else if (cases.Count == 0)
+            MessageBox.Show(this, "No se importó ningún caso.", "QA Hub", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>Vuelca una lista de casos importados al cuadro (nombres) conservando referencia + esperado por paso.</summary>
+    private void ApplyImported(IReadOnlyList<ImportedCase> cases, Button ok)
+    {
+        var sb = new StringBuilder();
+        foreach (var c in cases)
+        {
+            sb.AppendLine(c.Name);
+            foreach (var step in c.Steps) sb.Append('\t').AppendLine(step.Name);
+        }
+        string text = sb.ToString().TrimEnd();
+
+        _almImport = cases.Select(c => new BulkCase(
+            c.Name,
+            c.Steps.Select(s => s.Name).ToList(),
+            c.Reference,
+            c.Steps.Select(s => s.Expected).ToList())).ToList();
+        _almImportText = text;
+        _input.Text = text; // dispara TextChanged: como text == _almImportText, no se descarta
+        UpdatePreview(ok);
     }
 }

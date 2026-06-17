@@ -81,6 +81,7 @@ public sealed class QuickCaptureWindow : Window
         foreach (var b in new[] { _prev, _next, _expandToggle, _closeBtn }) b.Style = Res("PillIconButton");
 
         _cpmCombo.SelectionChanged += (_, _) => { if (!_loading) { _stepIndex = 0; SelectCpm(SelectedComboCpm(), activate: true); } };
+        _cpmSearchBox.TextChanged += (_, _) => FilterCombo(_cpmSearchBox.Text, openDropdown: true);
         _prev.Click += (_, _) => { if (_stepIndex > 0) { _stepIndex--; UpdateStepUi(activate: true); } };
         _next.Click += (_, _) => { if (_stepIndex < _steps.Count - 1) { _stepIndex++; UpdateStepUi(activate: true); } };
         _captureBtn.Click += async (_, _) => { if (_cpmId is long id) await _owner.CaptureRegionForQuickAsync(id, CurrentStepId, this); };
@@ -211,6 +212,19 @@ public sealed class QuickCaptureWindow : Window
         foreach (var cpm in _owner.CurrentCpms)
             _cpmCombo.Items.Add(new ComboBoxItem { Content = $"CPM: {cpm.Name}", Tag = cpm.Id });
         _loading = false;
+        FilterCombo(_cpmSearchBox.Text, openDropdown: false); // re-aplica el filtro tras reconstruir
+    }
+
+    /// <summary>Filtra los casos del combo por texto (oculta los que no coinciden).</summary>
+    private void FilterCombo(string text, bool openDropdown)
+    {
+        text = text.Trim();
+        foreach (var item in _cpmCombo.Items)
+            if (item is ComboBoxItem ci)
+                ci.Visibility = text.Length == 0
+                    || (ci.Content?.ToString()?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
+                    ? Visibility.Visible : Visibility.Collapsed;
+        if (openDropdown) _cpmCombo.IsDropDownOpen = text.Length > 0;
     }
 
     private long? SelectedComboCpm() => (_cpmCombo.SelectedItem as ComboBoxItem)?.Tag as long?;

@@ -53,6 +53,15 @@ public sealed class Step
     public string Name { get; set; } = string.Empty;
     public long SortOrder { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Resultado de ejecución del paso: "pending" | "pass" | "fail" | "blocked" | "skipped" (ISTQB / ALM).</summary>
+    public string Result { get; set; } = "pending";
+
+    /// <summary>Resultado esperado del paso (suele venir de ALM "Expected Result"). Sale en el reporte.</summary>
+    public string Expected { get; set; } = string.Empty;
+
+    /// <summary>Resultado real observado al ejecutar el paso (lo carga el tester). Sale en el reporte.</summary>
+    public string Actual { get; set; } = string.Empty;
 }
 
 /// <summary>

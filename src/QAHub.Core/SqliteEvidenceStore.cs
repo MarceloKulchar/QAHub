@@ -132,7 +132,11 @@ public sealed class SqliteEvidenceStore : IEvidenceStore
         EnsureColumn(conn, tx, "cpms", "story_ref", "TEXT NOT NULL DEFAULT ''");
         EnsureColumn(conn, tx, "cpms", "result", "TEXT NOT NULL DEFAULT 'pending'");
         EnsureColumn(conn, tx, "evidence", "tech_note", "TEXT NOT NULL DEFAULT ''");
-        SetUserVersion(conn, tx, 7);
+        // v8: ejecución por paso (resultado + esperado + real).
+        EnsureColumn(conn, tx, "steps", "result", "TEXT NOT NULL DEFAULT 'pending'");
+        EnsureColumn(conn, tx, "steps", "expected", "TEXT NOT NULL DEFAULT ''");
+        EnsureColumn(conn, tx, "steps", "actual", "TEXT NOT NULL DEFAULT ''");
+        SetUserVersion(conn, tx, 8);
         tx.Commit();
     }
 
@@ -331,7 +335,7 @@ public sealed class SqliteEvidenceStore : IEvidenceStore
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText =
-            "SELECT id, cpm_id, name, sort_order, created_at FROM steps WHERE cpm_id = $cpm ORDER BY sort_order ASC, id ASC;";
+            "SELECT id, cpm_id, name, sort_order, created_at, result, expected, actual FROM steps WHERE cpm_id = $cpm ORDER BY sort_order ASC, id ASC;";
         cmd.Parameters.AddWithValue("$cpm", cpmId);
         return ReadSteps(cmd);
     }
@@ -341,7 +345,7 @@ public sealed class SqliteEvidenceStore : IEvidenceStore
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            SELECT s.id, s.cpm_id, s.name, s.sort_order, s.created_at
+            SELECT s.id, s.cpm_id, s.name, s.sort_order, s.created_at, s.result, s.expected, s.actual
             FROM steps s JOIN cpms c ON c.id = s.cpm_id
             WHERE c.session_id = $sid
             ORDER BY s.cpm_id ASC, s.sort_order ASC, s.id ASC;
@@ -362,10 +366,27 @@ public sealed class SqliteEvidenceStore : IEvidenceStore
                 CpmId = r.GetInt64(1),
                 Name = r.GetString(2),
                 SortOrder = r.GetInt64(3),
-                CreatedAt = ParseDate(r.GetString(4))
+                CreatedAt = ParseDate(r.GetString(4)),
+                Result = r.GetString(5),
+                Expected = r.GetString(6),
+                Actual = r.GetString(7)
             });
         }
         return list;
+    }
+
+    public void SetStepResult(long stepId, string result) => UpdateStepColumn(stepId, "result", result);
+    public void SetStepExpected(long stepId, string expected) => UpdateStepColumn(stepId, "expected", expected);
+    public void SetStepActual(long stepId, string actual) => UpdateStepColumn(stepId, "actual", actual);
+
+    private void UpdateStepColumn(long stepId, string column, string value)
+    {
+        using var conn = Open();
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = $"UPDATE steps SET {column} = $v WHERE id = $id;";
+        cmd.Parameters.AddWithValue("$v", value);
+        cmd.Parameters.AddWithValue("$id", stepId);
+        cmd.ExecuteNonQuery();
     }
 
     public void SetActiveStep(long sessionId, long? stepId)

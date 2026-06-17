@@ -8,7 +8,10 @@ namespace QAHub.Engine;
 /// referencia armada con la metadata de ALM (Test ID, Prioridad, Tipo, Estado)
 /// que se carga como "HU / Referencia" del CPM y sale en el reporte.
 /// </summary>
-public sealed record ImportedCase(string Name, IReadOnlyList<string> Steps, string Reference);
+/// <summary>Un paso importado: nombre (acción) + resultado esperado de ALM.</summary>
+public sealed record ImportedStep(string Name, string Expected);
+
+public sealed record ImportedCase(string Name, IReadOnlyList<ImportedStep> Steps, string Reference);
 
 /// <summary>
 /// Importa casos de prueba desde un export de ALM/Quality Center en Excel (.xlsx).
@@ -41,6 +44,7 @@ public static class AlmCaseImporter
         string? colCase = FindContains(header, "nombre test");
         string? colDesc = FindContains(header, "description (design");
         string? colStep = FindContains(header, "step name");
+        string? colExpected = FindContains(header, "expected result");
         string? colTestId = FindContains(header, "test id");
         string? colPrio = FindContains(header, "prioridad");
         string? colTipo = FindExact(header, "tipo");
@@ -49,21 +53,22 @@ public static class AlmCaseImporter
             throw new InvalidDataException(
                 "No se encontró la columna \"Nombre Test\". ¿Es un export de casos de ALM?");
 
-        var cases = new List<(string Name, List<string> Steps, string Reference)>();
+        var cases = new List<(string Name, List<ImportedStep> Steps, string Reference)>();
         foreach (var row in rows.Skip(1))
         {
             var cells = RowByColumn(row, sst);
 
             string caseName = Get(cells, colCase).Trim();
             if (caseName.Length > 0)
-                cases.Add((caseName, new List<string>(), BuildReference(cells, colTestId, colPrio, colTipo, colEstado)));
+                cases.Add((caseName, new List<ImportedStep>(), BuildReference(cells, colTestId, colPrio, colTipo, colEstado)));
 
             if (cases.Count == 0) continue; // pasos antes del primer caso: se ignoran
 
             string desc = colDesc is null ? "" : Get(cells, colDesc).Trim();
             string stepName = colStep is null ? "" : Get(cells, colStep).Trim();
+            string expected = colExpected is null ? "" : Get(cells, colExpected).Trim();
             string step = desc.Length > 0 ? desc : stepName; // la descripción es la acción real
-            if (step.Length > 0) cases[^1].Steps.Add(step);
+            if (step.Length > 0) cases[^1].Steps.Add(new ImportedStep(step, expected));
         }
 
         return cases.Select(c => new ImportedCase(c.Name, c.Steps, c.Reference)).ToList();

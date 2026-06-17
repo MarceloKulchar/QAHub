@@ -81,6 +81,16 @@ public sealed class DocxExporter : IExporter
                 if (step.Title is not null)
                     body.Append(Heading(step.Title, 24, bold: true));
 
+                // Resultado de ejecución del paso + esperado/real (ISTQB / ALM).
+                if (step.Step is { } st)
+                {
+                    body.Append(TextParagraph($"Resultado del paso: {EvidenceGrouping.ResultLabel(st.Result)}", fontSizeHalfPoints: 20));
+                    if (!string.IsNullOrWhiteSpace(st.Expected))
+                        body.Append(TextParagraph($"Esperado: {st.Expected}", fontSizeHalfPoints: 18));
+                    if (!string.IsNullOrWhiteSpace(st.Actual))
+                        body.Append(TextParagraph($"Real: {st.Actual}", fontSizeHalfPoints: 18));
+                }
+
                 foreach (var ev in step.Items)
                 {
                     body.Append(Heading($"Evidencia {index} — {ev.CapturedAt:HH:mm:ss}", 22, bold: true));

@@ -72,6 +72,43 @@ public partial class SessionWindow
         foreach (var node in _caseNodes) node.IsExpanded = expanded;
     }
 
+    // ---- Ejecución por paso (resultado / esperado / real) desde el navegador ----
+
+    private void NavStepResult_Click(object sender, RoutedEventArgs e)
+    {
+        if (CaseTree.SelectedItem is StepNode { StepId: long sid } && sender is MenuItem { Tag: string tag })
+        {
+            _store.SetStepResult(sid, tag);
+            Log.Info($"Set step #{sid} result = {tag}.");
+            LoadCpms();
+            RefreshGrid();
+        }
+    }
+
+    private void NavStepActual_Click(object sender, RoutedEventArgs e)
+    {
+        if (CaseTree.SelectedItem is not StepNode { StepId: long sid }) return;
+        var step = _steps.FirstOrDefault(s => s.Id == sid);
+        var prompt = new PromptWindow("QA Hub — Resultado real del paso",
+            "¿Qué pasó al ejecutar el paso? (sale en el reporte)", step?.Actual ?? string.Empty) { Owner = this };
+        if (prompt.ShowDialog() != true) return;
+        _store.SetStepActual(sid, prompt.Value);
+        LoadCpms();
+        RefreshGrid();
+    }
+
+    private void NavStepExpected_Click(object sender, RoutedEventArgs e)
+    {
+        if (CaseTree.SelectedItem is not StepNode { StepId: long sid }) return;
+        var step = _steps.FirstOrDefault(s => s.Id == sid);
+        var prompt = new PromptWindow("QA Hub — Resultado esperado del paso",
+            "Resultado esperado (suele venir de ALM):", step?.Expected ?? string.Empty) { Owner = this };
+        if (prompt.ShowDialog() != true) return;
+        _store.SetStepExpected(sid, prompt.Value);
+        LoadCpms();
+        RefreshGrid();
+    }
+
     // ---- Renombrar inline en el navegador (doble clic en el nombre) ----
 
     private void CaseTree_MouseDoubleClick(object sender, MouseButtonEventArgs e)

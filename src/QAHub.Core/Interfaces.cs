@@ -54,6 +54,15 @@ public interface IEvidenceStore
     /// <summary>Renombra un paso.</summary>
     void RenameStep(long stepId, string name);
 
+    /// <summary>Resultado de ejecución del paso ("pending"|"pass"|"fail"|"blocked"|"skipped").</summary>
+    void SetStepResult(long stepId, string result);
+
+    /// <summary>Resultado esperado del paso (suele venir de ALM).</summary>
+    void SetStepExpected(long stepId, string expected);
+
+    /// <summary>Resultado real observado al ejecutar el paso.</summary>
+    void SetStepActual(long stepId, string actual);
+
     /// <summary>Pasos de un CPM, en orden.</summary>
     IReadOnlyList<Step> GetSteps(long cpmId);
 

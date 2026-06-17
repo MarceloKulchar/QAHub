@@ -93,6 +93,12 @@ public sealed class PdfExporter : IExporter
                     };
                     if (step.Title is not null)
                         lines.Add(new(step.Title, true, 11));
+                    if (step.Step is { } st)
+                    {
+                        lines.Add(new($"Resultado del paso: {EvidenceGrouping.ResultLabel(st.Result)}", false, 9));
+                        if (!string.IsNullOrWhiteSpace(st.Expected)) lines.AddRange(Wrap($"Esperado: {st.Expected}", 9));
+                        if (!string.IsNullOrWhiteSpace(st.Actual)) lines.AddRange(Wrap($"Real: {st.Actual}", 9));
+                    }
                     lines.Add(new($"Evidencia {index} — {ev.CapturedAt:yyyy-MM-dd HH:mm:ss (zzz)}", true, 12));
                     lines.Add(new($"Usuario: {ev.UserName}  |  Equipo: {ev.MachineName}", false, 9));
                     lines.Add(new($"Tipo: {ev.CaptureKind}  |  Revisión: {ev.RevisionKind}", false, 9));

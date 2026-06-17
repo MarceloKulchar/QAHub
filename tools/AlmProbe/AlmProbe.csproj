@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>AlmProbe</AssemblyName>
+    <RootNamespace>AlmProbe</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+
+    <!-- OTA (OTAClient.dll / ProgID "TDApiOle80.TDConnection") suele estar
+         registrado como servidor COM in-proc de 32 bits. Para enlazarlo, ESTE
+         proceso debe ser de 32 bits, o sea x86. Si la instancia falla con
+         "class not registered", probá el otro bitness (x64) segun el README.
+         Nota: 'dotnet run' x86 requiere el runtime .NET Desktop x86 instalado;
+         si no lo está, usá el publish self-contained (ver README). -->
+    <PlatformTarget>x86</PlatformTarget>
+  </PropertyGroup>
+
+</Project>

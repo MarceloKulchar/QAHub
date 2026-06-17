@@ -1,7 +1,14 @@
 namespace QAHub.Shell;
 
-/// <summary>Un caso (CPM) con sus pasos y, opcional, una referencia (HU/ALM) a cargar.</summary>
-public sealed record BulkCase(string Name, IReadOnlyList<string> Steps, string? Reference = null);
+/// <summary>
+/// Un caso (CPM) con sus pasos y, opcional, una referencia (HU/ALM) y el
+/// resultado esperado de cada paso (lista paralela a <see cref="Steps"/>, de ALM).
+/// </summary>
+public sealed record BulkCase(
+    string Name,
+    IReadOnlyList<string> Steps,
+    string? Reference = null,
+    IReadOnlyList<string>? StepExpected = null);
 
 /// <summary>
 /// Convierte una lista de texto en casos + pasos para crearlos de un saque.

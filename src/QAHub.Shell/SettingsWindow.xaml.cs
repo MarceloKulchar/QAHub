@@ -14,6 +14,14 @@ public partial class SettingsWindow : Window
         RegionHotkeyBox.Text = config.HotkeyRegion;
         AnnotateAfterCaptureCheck.IsChecked = config.AnnotateAfterCapture;
         DarkModeCheck.IsChecked = config.DarkMode;
+        AlmToolsBox.Text = config.AlmToolsPath;
+    }
+
+    private void BrowseAlmTools_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFolderDialog { Title = "Carpeta de utilidades de ALM" };
+        if (!string.IsNullOrWhiteSpace(AlmToolsBox.Text)) dlg.InitialDirectory = AlmToolsBox.Text;
+        if (dlg.ShowDialog(this) == true) AlmToolsBox.Text = dlg.FolderName;
     }
 
     private void SaveButton_Click(object sender, RoutedEventArgs e)
@@ -46,6 +54,7 @@ public partial class SettingsWindow : Window
         _config.HotkeyRegion = region;
         _config.AnnotateAfterCapture = AnnotateAfterCaptureCheck.IsChecked == true;
         _config.DarkMode = DarkModeCheck.IsChecked == true;
+        _config.AlmToolsPath = AlmToolsBox.Text.Trim();
         _config.Save();
         ThemeManager.Apply(_config.DarkMode); // aplica el tema en vivo (DynamicResource)
         DialogResult = true;

@@ -195,7 +195,7 @@ public partial class SessionWindow : Window
     /// <summary>Crea varios casos (y sus pasos) de un saque, pegando una lista.</summary>
     private void BulkCasesButton_Click(object sender, RoutedEventArgs e)
     {
-        var dialog = new BulkCasesWindow { Owner = this };
+        var dialog = new BulkCasesWindow(_config.AlmToolsPath) { Owner = this };
         if (dialog.ShowDialog() != true || dialog.Cases.Count == 0) return;
 
         long? firstCpmId = null;
@@ -207,9 +207,12 @@ public partial class SessionWindow : Window
             // Referencia (HU / metadata de ALM) si vino en la importación.
             if (!string.IsNullOrWhiteSpace(c.Reference))
                 _store.SetCpmStoryRef(cpm.Id, c.Reference);
-            foreach (var step in c.Steps)
+            for (int i = 0; i < c.Steps.Count; i++)
             {
-                _store.CreateStep(cpm.Id, step);
+                var st = _store.CreateStep(cpm.Id, c.Steps[i]);
+                // Resultado esperado (de ALM), si vino.
+                if (c.StepExpected is { } exp && i < exp.Count && exp[i].Length > 0)
+                    _store.SetStepExpected(st.Id, exp[i]);
                 steps++;
             }
         }
@@ -541,7 +544,9 @@ public partial class SessionWindow : Window
                     CpmId = cpm.Id,
                     StepId = step.Id,
                     Name = step.Name,
-                    Count = real.Count(r => r.StepId == step.Id)
+                    Count = real.Count(r => r.StepId == step.Id),
+                    // Solo mostramos badge si el paso tiene un resultado real (no "pending").
+                    Result = step.Result is "pass" or "fail" or "blocked" or "skipped" ? ResultLabel(step.Result) : string.Empty
                 });
             // "+ paso" al final del caso (siempre el último), para sumar otro paso.
             node.Steps.Add(new StepNode { CpmId = cpm.Id, StepId = null, IsAddStep = true, Name = "➕ Agregar paso" });
@@ -1175,22 +1180,9 @@ public partial class SessionWindow : Window
     private void EvidenceList_DragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
-        if (_dragRow is null)
-        {
-            e.Effects = DragDropEffects.None;
-            return;
-        }
-        e.Effects = DragDropEffects.Move; // siempre se permite soltar
-
-        // Reorden en vivo solo dentro de la MISMA sección (mismo CPM y paso).
-        var target = RowFrom(e.OriginalSource as DependencyObject);
-        if (target is null || ReferenceEquals(target, _dragRow)) return;
-        if (target.CpmId != _dragRow.CpmId || target.StepId != _dragRow.StepId) return;
-
-        int from = _rows.IndexOf(_dragRow);
-        int to = _rows.IndexOf(target);
-        if (from < 0 || to < 0 || from == to) return;
-        _rows.Move(from, to);
+        // NO reordenamos en vivo: mutar _rows (colección agrupada y virtualizada)
+        // durante un arrastre activo crashea WPF. El reorden se hace al soltar (Drop).
+        e.Effects = _dragRow is null ? DragDropEffects.None : DragDropEffects.Move;
     }
 
     private void EvidenceList_Drop(object sender, DragEventArgs e)
@@ -1200,7 +1192,11 @@ public partial class SessionWindow : Window
         _dragRow = null;
 
         var target = RowFrom(e.OriginalSource as DependencyObject);
-        if (target is not null && !ReferenceEquals(target, moved))
+        if (target is null || ReferenceEquals(target, moved)) return;
+
+        // Mover una imagen NUNCA debe tumbar la app: si algo falla, lo logueamos y
+        // re-sincronizamos la vista con la base, en vez de dejar propagar la excepción.
+        try
         {
             if (target.CpmId != moved.CpmId)
             {
@@ -1215,11 +1211,29 @@ public partial class SessionWindow : Window
                 _store.AssignEvidenceStep(moved.Id, target.StepId);
                 Log.Info($"Moved evidence #{moved.Id} to step of #{target.Id} by drag.");
             }
-        }
+            else
+            {
+                // Reorden dentro de la MISMA sección: recalculamos el orden sobre una
+                // lista plana (sin placeholders) y lo persistimos. La imagen movida
+                // queda justo antes de la de destino.
+                var order = _rows.Where(r => !r.IsPlaceholder).Select(r => r.Id).ToList();
+                if (order.Remove(moved.Id))
+                {
+                    int insertAt = order.IndexOf(target.Id);
+                    if (insertAt < 0) insertAt = order.Count;
+                    order.Insert(insertAt, moved.Id);
+                    _store.ReorderEvidence(_session.Id, order);
+                    Log.Info($"Reordered evidence #{moved.Id} before #{target.Id} by drag.");
+                }
+            }
 
-        // Persistimos el orden visual (DragOver pudo reordenar dentro de la sección).
-        _store.ReorderEvidence(_session.Id, _rows.Select(r => r.Id).ToList());
-        RefreshGridAndSelect(moved.Id);
+            RefreshGridAndSelect(moved.Id);
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"Drag move of evidence #{moved.Id} failed.", ex);
+            try { RefreshGrid(); } catch { /* la causa ya quedó logueada */ }
+        }
     }
 
     /// <summary>Sube por el árbol visual hasta el ListBoxItem y devuelve su EvidenceRow.</summary>
@@ -1567,7 +1581,10 @@ public partial class SessionWindow : Window
         if (row is not null)
         {
             EvidenceList.SelectedItem = row;
-            EvidenceList.ScrollIntoView(row);
+            // ScrollIntoView sobre lista agrupada/virtualizada puede tirar en ciertos
+            // estados; el scroll es cosmético, no vale la pena romper por él.
+            try { EvidenceList.ScrollIntoView(row); }
+            catch (Exception ex) { Log.Error("ScrollIntoView tras mover evidencia falló.", ex); }
         }
     }
 

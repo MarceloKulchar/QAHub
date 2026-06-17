@@ -5,8 +5,8 @@ using QAHub.Core.Entities;
 
 namespace QAHub.Engine;
 
-/// <summary>Sub-sección de un paso dentro de un CPM (Title null = evidencias sin paso).</summary>
-internal sealed record StepSection(string? Title, IReadOnlyList<Evidence> Items);
+/// <summary>Sub-sección de un paso dentro de un CPM (Title null = evidencias sin paso). <c>Step</c> trae resultado/esperado/real.</summary>
+internal sealed record StepSection(string? Title, IReadOnlyList<Evidence> Items, Step? Step = null);
 
 /// <summary>Sección de un CPM, con sus pasos. <c>Cpm</c> es null para la sección general.</summary>
 internal sealed record CpmSection(string Title, IReadOnlyList<StepSection> Steps, Cpm? Cpm)
@@ -64,7 +64,7 @@ internal static class EvidenceGrouping
 
         foreach (var step in cpmSteps)
             result.Add(new StepSection($"Paso: {step.Name}",
-                cpmEvidence.Where(ev => ev.StepId == step.Id).ToList()));
+                cpmEvidence.Where(ev => ev.StepId == step.Id).ToList(), step));
 
         var noStep = cpmEvidence
             .Where(ev => ev.StepId is null || cpmSteps.All(s => s.Id != ev.StepId))
@@ -100,7 +100,7 @@ internal static class EvidenceManifestWriter
 
         var manifest = new
         {
-            schema = "QAHub.EvidenceManifest.v6",
+            schema = "QAHub.EvidenceManifest.v7",
             generated_at = DateTimeOffset.Now,
             report_file = Path.GetFileName(reportPath),
             total_evidence = allEvidence.Count,
@@ -138,6 +138,9 @@ internal static class EvidenceManifestWriter
                 s.Id,
                 s.CpmId,
                 s.Name,
+                result = EvidenceGrouping.ResultLabel(s.Result),
+                expected = s.Expected,
+                actual = s.Actual,
                 evidence_count = allEvidence.Count(ev => ev.StepId == s.Id)
             }),
             evidence = allEvidence.Select((ev, i) =>

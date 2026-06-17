@@ -30,9 +30,11 @@ var tests = new (string Name, Action Run)[]
     ("Soft delete hides evidence but preserves chain and trace", SoftDeleteHidesButPreservesChain),
     ("Session fields round-trip and reach docx + manifest", SessionFieldsReachReport),
     ("Steps round-trip, capture assigns active step, docx sections by step", StepsRoundTripAndReport),
+    ("Step execution result/expected/actual round-trips and reaches docx + manifest", StepExecutionRoundTripAndReport),
     ("CPM result/HU and tech note round-trip and reach docx + manifest", CpmResultStoryRefTechNoteReport),
     ("Bulk case parser splits cases and steps", BulkCaseParserSplitsCasesAndSteps),
-    ("ALM Excel importer parses cases and steps", AlmExcelImporterParsesCasesAndSteps)
+    ("ALM Excel importer parses cases and steps", AlmExcelImporterParsesCasesAndSteps),
+    ("ALM fetch_test parser maps a test to an importable case", AlmFetchParserMapsTestToCase)
 };
 
 int failed = 0;
@@ -445,6 +447,42 @@ static void StepsRoundTripAndReport()
     Assert(manifest.Contains("\"steps\""), "Manifest should include the steps structure.");
 }
 
+static void StepExecutionRoundTripAndReport()
+{
+    using var scope = new TempAppHome();
+    var store = new SqliteEvidenceStore(Path.Combine(scope.Root, "qahub.db"), RandomNumberGenerator.GetBytes(32));
+    var pipeline = new EvidencePipeline(store, new PassThroughWatermark());
+    var session = pipeline.EnsureActiveSession();
+
+    var cpm = store.CreateCpm(session.Id, "CPM-EXEC");
+    var step = store.CreateStep(cpm.Id, "Paso ejecutado");
+    store.SetActiveStep(session.Id, step.Id);
+    pipeline.Process("png"u8.ToArray(), "full");
+
+    store.SetStepResult(step.Id, "fail");
+    store.SetStepExpected(step.Id, "Se ve el dashboard");
+    store.SetStepActual(step.Id, "Error 500 en pantalla");
+
+    var roundTrip = store.GetSteps(cpm.Id).Single();
+    Assert(roundTrip.Result == "fail", "Step result should round-trip.");
+    Assert(roundTrip.Expected == "Se ve el dashboard", "Step expected should round-trip.");
+    Assert(roundTrip.Actual == "Error 500 en pantalla", "Step actual should round-trip.");
+
+    var exporter = new DocxExporter();
+    var sessionRow = store.GetSessions().Single(s => s.Id == session.Id);
+    string output = exporter.Export(sessionRow, Array.Empty<SessionField>(), store.GetCpms(session.Id),
+        store.GetStepsForSession(session.Id), store.GetEvidence(session.Id), scope.Root);
+    using var zip = System.IO.Compression.ZipFile.OpenRead(output);
+    using var reader = new StreamReader(zip.GetEntry("word/document.xml")!.Open());
+    string xml = reader.ReadToEnd();
+    Assert(xml.Contains("Resultado del paso: Fail"), "Docx should show the step execution result.");
+    Assert(xml.Contains("Error 500 en pantalla"), "Docx should show the step actual result.");
+
+    string manifest = File.ReadAllText(Path.Combine(
+        Path.GetDirectoryName(output)!, Path.GetFileNameWithoutExtension(output) + ".manifest.json"));
+    Assert(manifest.Contains("\"actual\""), "Manifest should include the step actual field.");
+}
+
 static void SessionFieldsReachReport()
 {
     using var scope = new TempAppHome();
@@ -627,10 +665,12 @@ static void AlmExcelImporterParsesCasesAndSteps()
 
         Assert(cases.Count == 2, "Expected 2 cases imported.");
         Assert(cases[0].Name == "CPM01 - Login", "First case name mismatch.");
-        Assert(cases[0].Steps.SequenceEqual(new[] { "Ingresar credenciales", "Ver dashboard" }),
+        Assert(cases[0].Steps.Select(s => s.Name).SequenceEqual(new[] { "Ingresar credenciales", "Ver dashboard" }),
             "First case steps mismatch (Description column).");
         Assert(cases[1].Name == "CPM02 - Logout", "Second case name mismatch.");
-        Assert(cases[1].Steps.SequenceEqual(new[] { "Cerrar sesión" }), "Second case steps mismatch.");
+        Assert(cases[1].Steps.Select(s => s.Name).SequenceEqual(new[] { "Cerrar sesión" }), "Second case steps mismatch.");
+        // El resultado esperado de cada paso viene de la columna "Expected Result".
+        Assert(cases[0].Steps[0].Expected == "Login OK", "First step expected result mismatch.");
 
         // La referencia se arma con la metadata de ALM (Test ID / Prioridad / Tipo / Estado).
         Assert(cases[0].Reference.Contains("ALM 648005"), "Reference should include the ALM Test ID.");
@@ -683,14 +723,49 @@ static void AlmExcelImporterParsesCasesAndSteps()
         }
 
         sheetData.Append(R(1, SC("A1", "Test ID"), SC("B1", "Nombre Test"), SC("C1", "Step Name (Design Steps)"),
-            SC("D1", "Description (Design Steps)"), SC("E1", "Prioridad"), SC("F1", "Tipo"), SC("G1", "Estado")));
+            SC("D1", "Description (Design Steps)"), SC("E1", "Prioridad"), SC("F1", "Tipo"), SC("G1", "Estado"),
+            SC("H1", "Expected Result (Design Steps)")));
         sheetData.Append(R(2, SC("A2", "648005"), SC("B2", "CPM01 - Login"), SC("C2", "Step 1"),
-            SC("D2", "Ingresar credenciales"), SC("E2", "Baja"), SC("F2", "Manual"), SC("G2", "Activo")));
-        sheetData.Append(R(3, SC("C3", "Step 2"), SC("D3", "Ver dashboard")));
+            SC("D2", "Ingresar credenciales"), SC("E2", "Baja"), SC("F2", "Manual"), SC("G2", "Activo"), SC("H2", "Login OK")));
+        sheetData.Append(R(3, SC("C3", "Step 2"), SC("D3", "Ver dashboard"), SC("H3", "Dashboard visible")));
         sheetData.Append(R(4, SC("A4", "649000"), SC("B4", "CPM02 - Logout"), SC("C4", "Step 1"),
-            SC("D4", "Cerrar sesión"), SC("E4", "Alta"), SC("F4", "Manual"), SC("G4", "Activo")));
+            SC("D4", "Cerrar sesión"), SC("E4", "Alta"), SC("F4", "Manual"), SC("G4", "Activo"), SC("H4", "Sesión cerrada")));
         wbPart.Workbook.Save();
     }
+}
+
+static void AlmFetchParserMapsTestToCase()
+{
+    // Salida real de fetch_test (test 651356, abreviada; un paso con descripción/esperado).
+    const string json = """
+    {
+      "success": true,
+      "test_id": "651356",
+      "step_count": 2,
+      "steps": [
+        { "step-order": "1", "name": "Precondicion", "description": "", "expected": "", "id": "8249680", "parent-id": "651356" },
+        { "step-order": "2", "name": "Step 1", "description": "Ingresar credenciales", "expected": "Login OK", "id": "8249681", "parent-id": "651356" }
+      ],
+      "message": "ok",
+      "version": "1.0.0"
+    }
+    """;
+
+    var test = AlmTestParser.Parse(json);
+    Assert(test.TestId == "651356", "fetch_test id should parse.");
+    Assert(test.Steps.Count == 2, "Two steps should parse.");
+    Assert(test.Steps[0].Name == "Precondicion" && test.Steps[0].Order == 1, "First step name/order mismatch.");
+    Assert(test.Steps[1].Description == "Ingresar credenciales", "Step description mismatch.");
+
+    var imported = AlmTestParser.ToImportedCase(test);
+    Assert(imported.Name == "ALM 651356", "Case name should be ALM <test id>.");
+    Assert(imported.Reference == "ALM 651356", "Reference should be the ALM test id (traceability).");
+    Assert(imported.Steps[0].Name == "Precondicion", "Empty description should fall back to the step name.");
+    Assert(imported.Steps[1].Name == "Ingresar credenciales", "Non-empty description should be the step name.");
+    Assert(imported.Steps[1].Expected == "Login OK", "Expected result should carry through.");
+
+    AssertThrows(() => AlmTestParser.Parse("{\"success\": false, \"message\": \"no existe\"}"),
+        "Parser should throw on a failed fetch_test response.");
 }
 
 static void Assert(bool condition, string message)
@@ -754,6 +829,9 @@ sealed class FailingStore : IEvidenceStore
     public void SetCpmResult(long cpmId, string result) => throw new NotSupportedException();
     public void SetCpmStoryRef(long cpmId, string storyRef) => throw new NotSupportedException();
     public void RenameStep(long stepId, string name) => throw new NotSupportedException();
+    public void SetStepResult(long stepId, string result) => throw new NotSupportedException();
+    public void SetStepExpected(long stepId, string expected) => throw new NotSupportedException();
+    public void SetStepActual(long stepId, string actual) => throw new NotSupportedException();
     public IReadOnlyList<Cpm> GetCpms(long sessionId) => throw new NotSupportedException();
     public void SetActiveCpm(long sessionId, long? cpmId) => throw new NotSupportedException();
     public void AssignEvidenceCpm(long evidenceId, long? cpmId) => throw new NotSupportedException();

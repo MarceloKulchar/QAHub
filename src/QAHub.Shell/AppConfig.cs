@@ -24,6 +24,13 @@ public sealed class AppConfig
     /// <summary>Tema oscuro de la interfaz (no afecta el reporte exportado).</summary>
     public bool DarkMode { get; set; }
 
+    /// <summary>
+    /// Carpeta con las utilidades de ALM (fetch_test_*.exe / update_test_*.exe).
+    /// Si está vacía, se buscan junto al ejecutable de QAHub. Se usa para
+    /// "Importar de ALM por Test ID" (las utilidades resuelven red+sesión).
+    /// </summary>
+    public string AlmToolsPath { get; set; } = string.Empty;
+
     public static AppConfig Load()
     {
         try

@@ -284,6 +284,17 @@
                         <ContextMenu>
                             <MenuItem Header="Renombrar" Click="NavRename_Click"/>
                             <Separator/>
+                            <!-- Ejecución del paso seleccionado (no hace nada si hay un caso seleccionado) -->
+                            <MenuItem Header="Resultado del paso">
+                                <MenuItem Header="Pass" Tag="pass" Click="NavStepResult_Click"/>
+                                <MenuItem Header="Fail" Tag="fail" Click="NavStepResult_Click"/>
+                                <MenuItem Header="Blocked" Tag="blocked" Click="NavStepResult_Click"/>
+                                <MenuItem Header="Skipped" Tag="skipped" Click="NavStepResult_Click"/>
+                                <MenuItem Header="Sin evaluar" Tag="pending" Click="NavStepResult_Click"/>
+                            </MenuItem>
+                            <MenuItem Header="Resultado real…" Click="NavStepActual_Click"/>
+                            <MenuItem Header="Esperado…" Click="NavStepExpected_Click"/>
+                            <Separator/>
                             <MenuItem Header="Expandir todos" Click="NavExpandAll_Click"/>
                             <MenuItem Header="Colapsar todos" Click="NavCollapseAll_Click"/>
                         </ContextMenu>
@@ -341,6 +352,19 @@
                                     <TextBox Text="{Binding Name, UpdateSourceTrigger=LostFocus}" Style="{StaticResource NavNameEdit}"
                                              LostFocus="NodeEdit_Commit" KeyDown="NodeEdit_Key" IsVisibleChanged="NodeEdit_VisibleChanged"/>
                                 </Grid>
+                                <!-- Badge de resultado del paso (oculto si está sin evaluar) -->
+                                <Border>
+                                    <Border.Style>
+                                        <Style TargetType="Border" BasedOn="{StaticResource NavResultBadge}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Result}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding Result}" Style="{StaticResource BadgeText}"/>
+                                </Border>
                                 <!-- El conteo se oculta en el nodo sintético "➕ Agregar paso" -->
                                 <TextBlock Text="{Binding Count, StringFormat=' · {0}'}" VerticalAlignment="Center"
                                            FontSize="11" Margin="4,0,0,0">

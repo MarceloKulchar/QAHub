@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using QAHub.Core;
@@ -33,6 +34,38 @@ public partial class App : Application
 
     private Mutex? _instanceMutex;
 
+    // Señal entre procesos: un segundo lanzamiento "despierta" a la instancia viva
+    // para que muestre su ventana, en vez de abrir un cartel y cerrarse.
+    private const string ShowWindowSignal = @"Local\QAHub_ShowWindow";
+    private EventWaitHandle? _showEvent;
+
+    /// <summary>Escucha pedidos de "mostrar ventana" de futuros lanzamientos (instancia única amigable).</summary>
+    private void StartShowWindowListener()
+    {
+        try
+        {
+            _showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowSignal);
+            var thread = new Thread(() =>
+            {
+                while (true)
+                {
+                    try
+                    {
+                        _showEvent.WaitOne();
+                        Dispatcher.Invoke(ShowSessionWindow);
+                    }
+                    catch { /* durante el cierre el Dispatcher puede no estar disponible */ }
+                }
+            })
+            { IsBackground = true, Name = "QAHub-ShowWindowListener" };
+            thread.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Error("Could not start the show-window listener.", ex);
+        }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         RegisterExceptionLogging();
@@ -48,46 +81,82 @@ public partial class App : Application
             _instanceMutex.Dispose();
             _instanceMutex = null;
 
-            MessageBox.Show("QA Hub ya está en ejecución. Revise el ícono en la bandeja del sistema.",
-                "QA Hub", MessageBoxButton.OK, MessageBoxImage.Information);
-            Log.Info("Startup cancelled because another instance is already running.");
+            // En vez de un cartel que parece un crash, le pedimos a la instancia que
+            // ya corre que traiga su ventana al frente (UX de instancia única estándar).
+            try
+            {
+                if (EventWaitHandle.TryOpenExisting(ShowWindowSignal, out var ev)) { ev.Set(); ev.Dispose(); }
+            }
+            catch { /* si no se puede señalar, igual salimos sin molestar */ }
+
+            Log.Info("Second instance: asked the running one to show its window, then exiting.");
             Shutdown();
             return;
         }
 
-        AppPaths.EnsureCreated();
-        _config = AppConfig.Load();
-        ThemeManager.Apply(_config.DarkMode);
+        // Primera instancia: escuchamos pedidos de "mostrar ventana" de futuros lanzamientos.
+        StartShowWindowListener();
 
-        // Clave de la cadena de registros: si DPAPI no está disponible, la app
-        // sigue operando (capturar nunca se bloquea) pero los registros quedan
-        // sin firma y "Verificar todo" lo reporta.
-        byte[]? integrityKey = null;
         try
         {
-            integrityKey = DpapiIntegrityKey.GetOrCreate();
+            AppPaths.EnsureCreated();
+            _config = AppConfig.Load();
+            ThemeManager.Apply(_config.DarkMode);
+
+            // Clave de la cadena de registros: si DPAPI no está disponible, la app
+            // sigue operando (capturar nunca se bloquea) pero los registros quedan
+            // sin firma y "Verificar todo" lo reporta.
+            byte[]? integrityKey = null;
+            try
+            {
+                integrityKey = DpapiIntegrityKey.GetOrCreate();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Integrity key unavailable; evidence records will be stored unsigned.", ex);
+            }
+
+            _capture = new GdiCaptureService();
+            _watermark = new AuditWatermarkService();
+            _store = new SqliteEvidenceStore(AppPaths.Database, integrityKey);
+            _wordExporter = new DocxExporter();
+            _pdfExporter = new PdfExporter();
+            _pipeline = new EvidencePipeline(_store, _watermark);
+
+            InitializeTrayIcon();
+            RegisterHotkeys();
+
+            // Abrir la ventana de sesión directamente al iniciar (además de quedar en
+            // la bandeja). El usuario espera ver el programa, no solo el ícono.
+            ShowSessionWindow();
+
+            Toast.Show("QA Hub activo",
+                $"{_config.HotkeyFullScreen}: pantalla completa  |  {_config.HotkeyRegion}: región");
         }
-        catch (Exception ex)
+        catch (Exception fatal)
         {
-            Log.Error("Integrity key unavailable; evidence records will be stored unsigned.", ex);
+            ReportFatalStartup(fatal);
         }
+    }
 
-        _capture = new GdiCaptureService();
-        _watermark = new AuditWatermarkService();
-        _store = new SqliteEvidenceStore(AppPaths.Database, integrityKey);
-        _wordExporter = new DocxExporter();
-        _pdfExporter = new PdfExporter();
-        _pipeline = new EvidencePipeline(_store, _watermark);
+    /// <summary>
+    /// Un fallo de arranque (DB, migración, recursos) no debe morir en silencio:
+    /// lo dejamos en el log, en un archivo de texto visible y en un cuadro de
+    /// diálogo, así se puede diagnosticar (sobre todo en VDIs sin consola).
+    /// </summary>
+    private void ReportFatalStartup(Exception fatal)
+    {
+        Log.Error("Fatal startup error.", fatal);
+        string details = $"QA Hub no pudo iniciar.\n\n{fatal.GetType().Name}: {fatal.Message}\n\n{fatal}";
+        try
+        {
+            string file = Path.Combine(AppPaths.LogsRoot, "startup-error.txt");
+            File.WriteAllText(file, $"{DateTimeOffset.Now:O}\n{details}");
+        }
+        catch { /* si ni siquiera podemos escribir, igual mostramos el diálogo */ }
 
-        InitializeTrayIcon();
-        RegisterHotkeys();
-
-        // Abrir la ventana de sesión directamente al iniciar (además de quedar en
-        // la bandeja). El usuario espera ver el programa, no solo el ícono.
-        ShowSessionWindow();
-
-        Toast.Show("QA Hub activo",
-            $"{_config.HotkeyFullScreen}: pantalla completa  |  {_config.HotkeyRegion}: región");
+        MessageBox.Show(details, "QA Hub — Error de arranque", MessageBoxButton.OK, MessageBoxImage.Error);
+        Shutdown();
     }
 
     // ---------------- Bandeja del sistema ----------------
@@ -121,8 +190,14 @@ public partial class App : Application
         {
             if (_sessionWindow is { IsLoaded: true })
             {
+                if (_sessionWindow.WindowState == WindowState.Minimized)
+                    _sessionWindow.WindowState = WindowState.Normal;
                 _sessionWindow.RefreshGrid();
+                _sessionWindow.Show();
                 _sessionWindow.Activate();
+                // "Rebote" de Topmost para traerla realmente al frente.
+                _sessionWindow.Topmost = true;
+                _sessionWindow.Topmost = false;
                 return;
             }
 
@@ -278,6 +353,7 @@ public partial class App : Application
             _trayIcon.Dispose();
         }
 
+        _showEvent?.Dispose();
         _instanceMutex?.ReleaseMutex();
         _instanceMutex?.Dispose();
         Log.Info("QA Hub exit.");
@@ -300,7 +376,16 @@ public partial class App : Application
     private static void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Log.Error("Unhandled dispatcher exception.", e.Exception);
-        Toast.Show("Error inesperado", e.Exception.Message, isError: true);
+        try
+        {
+            File.WriteAllText(Path.Combine(AppPaths.LogsRoot, "last-error.txt"),
+                $"{DateTimeOffset.Now:O}\n{e.Exception}");
+        }
+        catch { /* best effort */ }
+        // Cuadro visible (un toast puede no aparecer si la bandeja aún no está lista).
+        MessageBox.Show($"Ocurrió un error inesperado:\n\n{e.Exception.Message}\n\n" +
+            "El detalle quedó en %LOCALAPPDATA%\\QAHub\\logs\\last-error.txt",
+            "QA Hub", MessageBoxButton.OK, MessageBoxImage.Warning);
         e.Handled = true;
     }
 }
