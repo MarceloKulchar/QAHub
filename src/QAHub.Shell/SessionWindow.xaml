@@ -392,8 +392,8 @@
             <TextBox   Grid.Column="1" x:Name="SessionNameBox" VerticalAlignment="Center" Padding="4,3"/>
         </Grid>
 
-        <!-- Barra de captura -->
-        <DockPanel Grid.Row="1" Margin="0,0,0,8" LastChildFill="False">
+        <!-- Barra de captura (se oculta en modo foco; ahí la captura vive en el header del caso) -->
+        <DockPanel x:Name="CaptureBar" Grid.Row="1" Margin="0,0,0,8" LastChildFill="False">
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
                 <!-- El navegador se muestra/oculta desde el ☰ de la barra superior. -->
                 <!-- Acción principal: captura de región (la más usada). -->
@@ -464,6 +464,13 @@
                                 </MenuItem>
                                 <MenuItem Header="HU / Referencia…" Click="FocusSetStoryRef_Click"/>
                                 <MenuItem Header="Renombrar caso…" Click="FocusRename_Click"/>
+                                <Separator/>
+                                <MenuItem Header="Más formas de capturar">
+                                    <MenuItem Header="Capturar pantalla completa" Click="CaptureFullButton_Click"/>
+                                    <MenuItem Header="Recortar y anotar (Windows)" Click="WinSnipButton_Click"/>
+                                    <MenuItem Header="Pegar del portapapeles" Click="PasteClipboardButton_Click"/>
+                                    <MenuItem Header="Importar imagen…" Click="ImportImageButton_Click"/>
+                                </MenuItem>
                                 <Separator/>
                                 <MenuItem Header="Exportar Word…" Click="ExportWordButton_Click"/>
                                 <MenuItem Header="Exportar PDF…" Click="ExportPdfButton_Click"/>

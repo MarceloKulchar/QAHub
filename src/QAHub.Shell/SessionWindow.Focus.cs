@@ -79,6 +79,8 @@ public partial class SessionWindow
     {
         if (FocusHeader is null) return;
         FocusHeader.Visibility = _focused ? Visibility.Visible : Visibility.Collapsed;
+        // En foco, la captura vive en el header del caso → ocultamos la barra genérica duplicada.
+        if (CaptureBar is not null) CaptureBar.Visibility = _focused ? Visibility.Collapsed : Visibility.Visible;
         if (!_focused) return;
 
         var cpm = FocusedCpm;
