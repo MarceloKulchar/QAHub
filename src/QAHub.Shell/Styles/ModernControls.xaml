@@ -784,11 +784,26 @@
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
-                        <ContentPresenter x:Name="body" Margin="{TemplateBinding Padding}" Visibility="Collapsed"/>
+                        <ContentPresenter x:Name="body" Margin="{TemplateBinding Padding}" Visibility="Collapsed" Opacity="0">
+                            <ContentPresenter.RenderTransform>
+                                <TranslateTransform/>
+                            </ContentPresenter.RenderTransform>
+                        </ContentPresenter>
                     </DockPanel>
                     <ControlTemplate.Triggers>
+                        <!-- Al expandir: el contenido se despliega con fade + leve deslizamiento
+                             (animamos opacity y translate, NO la altura, para no jankear con la
+                             lista virtualizada). Al colapsar, instantáneo. -->
                         <Trigger Property="IsExpanded" Value="True">
                             <Setter TargetName="body" Property="Visibility" Value="Visible"/>
+                            <Trigger.EnterActions>
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetName="body" Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.16"/>
+                                        <DoubleAnimation Storyboard.TargetName="body" Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)" From="6" To="0" Duration="0:0:0.16"/>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </Trigger.EnterActions>
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

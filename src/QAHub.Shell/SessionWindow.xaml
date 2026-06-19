@@ -625,8 +625,8 @@
                                             <TextBlock Text="{Binding RecordLabel}" Style="{StaticResource BadgeText}"/>
                                         </Border>
                                     </StackPanel>
-                                    <!-- Acciones rápidas que aparecen al pasar el cursor (íconos MDL2) -->
-                                    <Border x:Name="HoverActions" Visibility="Collapsed"
+                                    <!-- Acciones rápidas que aparecen al pasar el cursor (íconos MDL2; fade-in) -->
+                                    <Border x:Name="HoverActions" Opacity="0" IsHitTestVisible="False"
                                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="3"
                                             Background="#CC202830" CornerRadius="4" Padding="2">
                                         <StackPanel Orientation="Horizontal">
@@ -667,9 +667,15 @@
                                 <Setter TargetName="RealTile" Property="Visibility" Value="Collapsed"/>
                                 <Setter TargetName="EmptyTile" Property="Visibility" Value="Visible"/>
                             </DataTrigger>
-                            <!-- Mostrar las acciones rápidas al pasar el cursor sobre el tile -->
+                            <!-- Mostrar las acciones rápidas al pasar el cursor sobre el tile (fade) -->
                             <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                                <Setter TargetName="HoverActions" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="HoverActions" Property="IsHitTestVisible" Value="True"/>
+                                <DataTrigger.EnterActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="HoverActions" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.13"/></Storyboard></BeginStoryboard>
+                                </DataTrigger.EnterActions>
+                                <DataTrigger.ExitActions>
+                                    <BeginStoryboard><Storyboard><DoubleAnimation Storyboard.TargetName="HoverActions" Storyboard.TargetProperty="Opacity" To="0" Duration="0:0:0.18"/></Storyboard></BeginStoryboard>
+                                </DataTrigger.ExitActions>
                             </DataTrigger>
                         </DataTemplate.Triggers>
                     </DataTemplate>
