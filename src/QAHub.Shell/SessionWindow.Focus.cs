@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using QAHub.Core.Entities;
 
 namespace QAHub.Shell;
@@ -23,6 +24,14 @@ public partial class SessionWindow
         _view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(EvidenceRow.StepHeader)));
     }
 
+    /// <summary>Fundido rápido de la galería al entrar/salir de foco o cambiar de caso (menos brusco).</summary>
+    private void FadeGallery()
+    {
+        if (EvidenceList is null) return;
+        EvidenceList.BeginAnimation(OpacityProperty,
+            new DoubleAnimation(0.35, 1.0, new Duration(TimeSpan.FromMilliseconds(140))));
+    }
+
     /// <summary>Entra a un caso (y opcionalmente un paso): filtra, activa y muestra el encabezado.</summary>
     private void EnterFocus(long? cpmId, long? stepId)
     {
@@ -39,6 +48,7 @@ public partial class SessionWindow
         UpdateScopeBreadcrumb();
         _view.Refresh();
         UpdatePreview(SelectedRow);
+        FadeGallery();
     }
 
     /// <summary>Vuelve al overview (todos los casos); las capturas pasan a ser "general".</summary>
@@ -60,6 +70,7 @@ public partial class SessionWindow
         UpdateScopeBreadcrumb();
         _view.Refresh();
         UpdatePreview(SelectedRow);
+        FadeGallery();
     }
 
     /// <summary>Busca recursivamente el TreeViewItem seleccionado (caso o paso).</summary>
