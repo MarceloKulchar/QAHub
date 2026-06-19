@@ -1008,6 +1008,29 @@ public partial class SessionWindow : Window
     // Si solo se quiere mirar, está "Ver grande (zoom)" en el menú.
     private void EvidenceList_MouseDoubleClick(object sender, MouseButtonEventArgs e) => AnnotateSelected();
 
+    // Comodidad de teclado en la galería (las flechas ya navegan la selección por default):
+    //   Enter = anotar (igual que doble clic) · Supr = eliminar (borrado lógico reversible) · Ctrl+C = copiar imagen.
+    private void EvidenceList_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (SelectedRow is null) return; // los placeholders no se seleccionan, así que esto basta
+
+        switch (e.Key)
+        {
+            case Key.Enter:
+                AnnotateSelected();
+                e.Handled = true;
+                break;
+            case Key.Delete:
+                DeleteSelected();
+                e.Handled = true;
+                break;
+            case Key.C when (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control:
+                CopySelectedImage();
+                e.Handled = true;
+                break;
+        }
+    }
+
     /// <summary>Abre la evidencia seleccionada en el visor grande dentro de la app.</summary>
     private void ShowLightbox()
     {

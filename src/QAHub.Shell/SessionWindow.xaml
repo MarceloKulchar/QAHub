@@ -493,6 +493,7 @@
                      AllowDrop="True"
                      SelectionChanged="EvidenceList_SelectionChanged"
                      MouseDoubleClick="EvidenceList_MouseDoubleClick"
+                     KeyDown="EvidenceList_KeyDown"
                      PreviewMouseLeftButtonDown="EvidenceList_PreviewMouseLeftButtonDown"
                      MouseMove="EvidenceList_MouseMove"
                      DragOver="EvidenceList_DragOver"
