@@ -465,9 +465,6 @@
                                 <MenuItem Header="HU / Referencia…" Click="FocusSetStoryRef_Click"/>
                                 <MenuItem Header="Renombrar caso…" Click="FocusRename_Click"/>
                                 <Separator/>
-                                <MenuItem Header="+ Captura en este caso" Click="FocusAddCapture_Click"/>
-                                <MenuItem Header="+ Paso" Click="FocusAddStep_Click"/>
-                                <Separator/>
                                 <MenuItem Header="Exportar Word…" Click="ExportWordButton_Click"/>
                                 <MenuItem Header="Exportar PDF…" Click="ExportPdfButton_Click"/>
                                 <MenuItem Header="Abrir carpeta" Click="OpenFolderButton_Click"/>
